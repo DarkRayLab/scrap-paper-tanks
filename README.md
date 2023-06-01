@@ -1,3 +1,4 @@
-# tank_battles_on_the_scrap_paper
+## 版本日志：
 
-纸上坦克大战version1
+v16: 添加了全局背景音效
+v17: 修改了一点bug，在返回菜单后调用InitMap()，避免再次进入游戏界面时有脏数据导致显示出错
