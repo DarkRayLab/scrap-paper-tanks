@@ -45,6 +45,8 @@ void PlayerShoot();
 int TankMoveCheck(int dir, tank tank);
 void Update();
 
+// git ≤‚ ‘
+
 
 /*
 	≤Àµ•ΩÁ√Ê£∫
