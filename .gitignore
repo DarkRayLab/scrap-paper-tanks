@@ -443,3 +443,10 @@ CMakeScripts/
 Makefile
 *.make
 
+session-*.md
+.hermes/
+
+# CMake 构建产物
+build_Debug/
+build_Release/
+build_*/

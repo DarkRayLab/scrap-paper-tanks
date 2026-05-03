@@ -7,26 +7,32 @@ project(tank_battles_on_the_scrap_paper
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# ── SDL2 依赖 ──
 find_package(SDL2 REQUIRED)
 find_package(SDL2_image REQUIRED)
 find_package(SDL2_mixer REQUIRED)
 find_package(SDL2_ttf REQUIRED)
 
-# ── 源文件 ──
 set(SOURCES
     tank_battles_on_the_scrap_paper/main.cpp
-    tank_battles_on_the_scrap_paper/map.cpp
+    tank_battles_on_the_scrap_paper/src/AssetManager.cpp
+    tank_battles_on_the_scrap_paper/src/Renderer.cpp
+    tank_battles_on_the_scrap_paper/src/Map.cpp
+    tank_battles_on_the_scrap_paper/src/Bullet.cpp
+    tank_battles_on_the_scrap_paper/src/Tank.cpp
+    tank_battles_on_the_scrap_paper/src/Game.cpp
 )
 
 set(HEADERS
-    tank_battles_on_the_scrap_paper/bullet.h
-    tank_battles_on_the_scrap_paper/tank.h
-    tank_battles_on_the_scrap_paper/map.h
     tank_battles_on_the_scrap_paper/data_config.h
+    tank_battles_on_the_scrap_paper/src/AssetManager.h
+    tank_battles_on_the_scrap_paper/src/Renderer.h
+    tank_battles_on_the_scrap_paper/src/Map.h
+    tank_battles_on_the_scrap_paper/src/Bullet.h
+    tank_battles_on_the_scrap_paper/src/Tank.h
+    tank_battles_on_the_scrap_paper/src/Game.h
+    tank_battles_on_the_scrap_paper/src/UI.h
 )
 
-# ── 可执行文件 ──
 add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
@@ -36,7 +42,10 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     SDL2_ttf::SDL2_ttf
 )
 
-# ── 复制资源文件到构建目录 ──
+target_include_directories(${PROJECT_NAME} PRIVATE
+    tank_battles_on_the_scrap_paper
+)
+
 file(COPY
     tank_battles_on_the_scrap_paper/images/
     DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/images/
