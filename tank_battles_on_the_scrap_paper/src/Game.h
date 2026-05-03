@@ -10,7 +10,7 @@
 #include "AssetManager.h"
 #include "Renderer.h"
 
-enum class Scene { MENU, LEVEL, MEMBER, GAME, WIN, LOSE, QUIT };
+enum class Scene { MENU, LEVEL, GAME, WIN, LOSE, QUIT };
 
 class Game {
 public:
@@ -51,7 +51,6 @@ private:
 
     void renderMenu();
     void renderLevel();
-    void renderMember();
     void renderGameView();
     void renderWin();
     void renderLose();

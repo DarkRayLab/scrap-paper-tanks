@@ -12,8 +12,7 @@ inline bool hit(const SDL_Rect& r, int mx, int my) {
 // 菜单按钮
 constexpr SDL_Rect BTN_START  = {50, 250, 150, 50};
 constexpr SDL_Rect BTN_LEVEL  = {50, 330, 150, 50};
-constexpr SDL_Rect BTN_MEMBER = {50, 410, 150, 50};
-constexpr SDL_Rect BTN_QUIT   = {50, 490, 150, 50};
+constexpr SDL_Rect BTN_QUIT   = {50, 410, 150, 50};
 
 // 难度按钮
 constexpr SDL_Rect BTN_EASY   = {275, 150, 150, 100};

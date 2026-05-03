@@ -98,8 +98,7 @@ void Game::handleEvents(SDL_Event& e) {
     if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) {
         switch (scene) {
             case Scene::LEVEL:
-            case Scene::MEMBER:
-            case Scene::GAME:
+        case Scene::GAME:
             case Scene::WIN:
             case Scene::LOSE:
                 scene = Scene::MENU;
@@ -117,7 +116,6 @@ void Game::handleEvents(SDL_Event& e) {
     case Scene::MENU:
         if (UI::hit(UI::BTN_START, mx, my))  { initGame(); scene = Scene::GAME; }
         if (UI::hit(UI::BTN_LEVEL, mx, my))  { scene = Scene::LEVEL; }
-        if (UI::hit(UI::BTN_MEMBER, mx, my)) { scene = Scene::MEMBER; }
         if (UI::hit(UI::BTN_QUIT, mx, my))   { running = false; }
         break;
     case Scene::LEVEL:
@@ -130,9 +128,6 @@ void Game::handleEvents(SDL_Event& e) {
         if (UI::hit(UI::BTN_HARD, mx, my)) {
             enemyCfg.hp = 15; enemyCfg.attack = 3; scene = Scene::MENU;
         }
-        break;
-    case Scene::MEMBER:
-        if (UI::hit(UI::BTN_BACK, mx, my)) scene = Scene::MENU;
         break;
     case Scene::WIN:
     case Scene::LOSE:
@@ -332,7 +327,6 @@ void Game::renderScene() {
     switch (scene) {
         case Scene::MENU:   renderMenu(); break;
         case Scene::LEVEL:  renderLevel(); break;
-        case Scene::MEMBER: renderMember(); break;
         case Scene::GAME:   renderGameView(); break;
         case Scene::WIN:    renderWin(); break;
         case Scene::LOSE:   renderLose(); break;
@@ -347,7 +341,6 @@ void Game::renderMenu() {
     render->drawImage("images/菜单界面.jpg", 0, 0, WINDOW_W, WINDOW_H);
     render->drawImage("images/开始游戏按键.jpg", UI::BTN_START.x, UI::BTN_START.y, UI::BTN_START.w, UI::BTN_START.h);
     render->drawImage("images/难度设置按键.jpg", UI::BTN_LEVEL.x, UI::BTN_LEVEL.y, UI::BTN_LEVEL.w, UI::BTN_LEVEL.h);
-    render->drawImage("images/相关人员按键.jpg", UI::BTN_MEMBER.x, UI::BTN_MEMBER.y, UI::BTN_MEMBER.w, UI::BTN_MEMBER.h);
     render->drawImage("images/退出游戏按键.jpg", UI::BTN_QUIT.x, UI::BTN_QUIT.y, UI::BTN_QUIT.w, UI::BTN_QUIT.h);
 }
 
@@ -356,11 +349,6 @@ void Game::renderLevel() {
     render->drawImage("images/简单难度.jpg", UI::BTN_EASY.x, UI::BTN_EASY.y, UI::BTN_EASY.w, UI::BTN_EASY.h);
     render->drawImage("images/中等难度.jpg", UI::BTN_MEDIUM.x, UI::BTN_MEDIUM.y, UI::BTN_MEDIUM.w, UI::BTN_MEDIUM.h);
     render->drawImage("images/困难难度.jpg", UI::BTN_HARD.x, UI::BTN_HARD.y, UI::BTN_HARD.w, UI::BTN_HARD.h);
-}
-
-void Game::renderMember() {
-    render->drawImage("images/开发人员界面.jpg", 0, 0, WINDOW_W, WINDOW_H);
-    render->drawImage("images/返回按钮.jpg", UI::BTN_BACK.x, UI::BTN_BACK.y, UI::BTN_BACK.w, UI::BTN_BACK.h);
 }
 
 void Game::renderGameView() {
