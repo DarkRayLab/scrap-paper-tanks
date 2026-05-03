@@ -432,3 +432,21 @@ FodyWeavers.xsd
 # JetBrains Rider
 *.sln.iml
 
+# ---> CMake
+build/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+*.cmake
+!CMakeLists.txt
+Makefile
+*.make
+
+session-*.md
+.hermes/
+
+# CMake 构建产物
+build_Debug/
+build_Release/
+build_*/
