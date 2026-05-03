@@ -1,24 +1,138 @@
-// ÏîÄ¿Ãû£º·ÏÖ½ÉÏµÄÌ¹¿Ë´óÕ½
-#include<iostream>
-#include<easyx.h>
-#include<graphics.h>
-#include<ctime>
-#include<conio.h>
+// é¡¹ç›®ï¼šçº¸ç‰Œä¸Šçš„å¦å…‹å¤§æˆ˜ - SDL2 Linux Port
+#include <iostream>
+#include <ctime>
 #include <random>
 #include <string>
-// µ¼Èë data_config ¶¨ÒåÍ·ÎÄ¼ş
-#include "data_config.h"
-// #include "map.h"	// µ¼ÈëÔ¤¶¨ÒåµØÍ¼Í·ÎÄ¼ş
-// #include "main.h"	// µ¼Èëº¯ÊıÉùÃ÷Í·ÎÄ¼ş
+#include <unordered_map>
+#include <unistd.h>
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
+#include <SDL2/SDL_mixer.h>
+#include <SDL2/SDL_ttf.h>
 
-// -------- Ìí¼ÓÒôĞ§ --------
-#include"resource.h"//µ¼Èë×ÊÔ´Ö®ºóÓĞÒ»¸öresource.hÍ·ÎÄ¼ş ¼ÇµÃ¼ÓÉÏ
-#include<Windows.h>
-#include<mmsystem.h>
-#pragma comment(lib,"winmm.lib")
+// å¼•å…¥ data_config ç­‰å¤´æ–‡ä»¶
+#include "data_config.h"
+// #include "map.h"	// å¼•å…¥é¢„è®¾åœ°å›¾å¤´æ–‡ä»¶
+// #include "main.h"	// å¼•å…¥å‡½æ•°å£°æ˜å¤´æ–‡ä»¶
 
 using namespace std;
 
+// -------- å…¨å±€å˜é‡å®šä¹‰ ---------
+int map[MAP_CELL_NUM][MAP_CELL_NUM]; //ç”¨map.hé¢„ç½®
+int kill = 5;						//ç©å®¶å‡»æ€æ•°
+tank player;					//ç©å®¶
+tank enemies[ENEMIES_NUM];      //æ•Œäºº
+bullet E_bullets[BULLET_NUM * ENEMIES_NUM];	//æ•Œæ–¹å¦å…‹å­å¼¹æ•°é‡
+bullet P_bullets[BULLET_NUM];  //ç©å®¶å­å¼¹æ•°é‡
+tank enemy;						// ç”¨äºä¿®æ”¹æ•Œäººçš„å±æ€§ï¼Œéš¾åº¦è®¾ç½®æ—¶ç”¨åˆ°
+
+// -------- SDL2 å…¨å±€å˜é‡ --------
+SDL_Window* g_window = NULL;
+SDL_Renderer* g_renderer = NULL;
+TTF_Font* g_font = NULL;
+Mix_Music* g_bgm = NULL;
+
+// -------- è¾…åŠ©å‡½æ•° --------
+
+// åŠ è½½çº¹ç†ï¼ˆå¸¦ç¼©æ”¾ï¼‰
+SDL_Texture* load_texture(const char* path) {
+    static unordered_map<string, SDL_Texture*> tex_cache;
+    string key(path);
+    auto it = tex_cache.find(key);
+    if (it != tex_cache.end()) {
+        return it->second;
+    }
+    SDL_Surface* surf = IMG_Load(path);
+    if (!surf) {
+        fprintf(stderr, "IMG_Load error: %s - %s\n", path, IMG_GetError());
+        return NULL;
+    }
+    SDL_Texture* tex = SDL_CreateTextureFromSurface(g_renderer, surf);
+    SDL_FreeSurface(surf);
+    if (tex) {
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+    } else {
+        fprintf(stderr, "CreateTexture error: %s - %s\n", path, SDL_GetError());
+    }
+    tex_cache[key] = tex;
+    return tex;
+}
+
+// æ¸²æŸ“çº¹ç†åˆ°æŒ‡å®šä½ç½®å’Œå¤§å°
+void render_texture(SDL_Texture* tex, int x, int y, int w, int h) {
+    if (!tex) return;
+    SDL_Rect dst = {x, y, w, h};
+    SDL_RenderCopy(g_renderer, tex, NULL, &dst);
+}
+
+// æ¸²æŸ“çº¹ç†åˆ°æŒ‡å®šä½ç½®ï¼ˆä¸ç¼©æ”¾ï¼Œä½¿ç”¨çº¹ç†åŸå§‹å¤§å°ï¼‰
+void render_texture_raw(SDL_Texture* tex, int x, int y) {
+    if (!tex) return;
+    int w, h;
+    SDL_QueryTexture(tex, NULL, NULL, &w, &h);
+    SDL_Rect dst = {x, y, w, h};
+    SDL_RenderCopy(g_renderer, tex, NULL, &dst);
+}
+
+// å¸¦ç¼©æ”¾åŠ è½½å¹¶æ¸²æŸ“çº¹ç†ï¼ˆä¸€æ¬¡æ€§æ“ä½œï¼‰
+void draw_image(const char* path, int x, int y, int w, int h) {
+    SDL_Texture* tex = load_texture(path);
+    render_texture(tex, x, y, w, h);
+}
+
+// æ¸²æŸ“æ–‡æœ¬
+void render_text(const char* text, int x, int y, SDL_Color color) {
+    if (!g_font || !text) return;
+    SDL_Surface* surf = TTF_RenderUTF8_Blended(g_font, text, color);
+    if (!surf) return;
+    SDL_Texture* tex = SDL_CreateTextureFromSurface(g_renderer, surf);
+    if (tex) {
+        SDL_Rect dst = {x, y, surf->w, surf->h};
+        SDL_RenderCopy(g_renderer, tex, NULL, &dst);
+        SDL_DestroyTexture(tex);
+    }
+    SDL_FreeSurface(surf);
+}
+
+// æ¸²æŸ“intæ•°å€¼ä¸ºæ–‡æœ¬
+void render_int(int value, int x, int y, SDL_Color color) {
+    string s = to_string(value);
+    render_text(s.c_str(), x, y, color);
+}
+
+// æ¸…å±
+void clear_screen() {
+    SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
+    SDL_RenderClear(g_renderer);
+}
+
+// æ›´æ–°ç”»é¢
+void present_screen() {
+    SDL_RenderPresent(g_renderer);
+}
+
+// äº‹ä»¶å¤„ç†è¾…åŠ©ï¼šç­‰å¾…å¹¶å¤„ç†é”®ç›˜å’Œé¼ æ ‡äº‹ä»¶ï¼Œè¿”å›æ˜¯å¦é€€å‡º / è½¬åˆ°èœå•
+// è¿”å›: 0=ç»§ç»­å¾ªç¯, -1=é€€å‡º/è¿”å›èœå•
+int handle_menu_events(bool& goto_menu) {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_QUIT) {
+            exit(0);
+        }
+        if (e.type == SDL_KEYDOWN) {
+            if (e.key.keysym.sym == SDLK_ESCAPE) {
+                goto_menu = true;
+                return -1;
+            }
+        }
+        if (e.type == SDL_MOUSEBUTTONDOWN) {
+            return 1; // é¼ æ ‡ç‚¹å‡»å‘ç”Ÿï¼Œè°ƒç”¨è€…éœ€æ£€æŸ¥åæ ‡
+        }
+    }
+    return 0;
+}
+
+// -------- åŸå‡½æ•°å£°æ˜ï¼ˆä¿æŒä¸å˜ï¼‰ --------
 void EnemyBulletMove();
 void PlayerBulletMove();
 int BulletMoveCheck(int dir, bullet bul);
@@ -45,106 +159,123 @@ void PlayerShoot();
 int TankMoveCheck(int dir, tank tank);
 void Update();
 
-// git ²âÊÔ
-
+// git æäº¤
 
 /*
-	²Ëµ¥½çÃæ£º
-	Õ¹Ê¾½øÈëÓÎÏ·£¬ÉèÖÃÄÑ¶È£¬ÍË³öµÄÑ¡Ïî
-	ÓÃ»§Í¨¹ıwºÍs¼üÑ¡ÔñÏàÓ¦µÄ°´Å¥£¬»Ø³µ¼ü½øÈë
+	èœå•ç•Œé¢ï¼š
+	å±•ç¤ºå¼€å§‹æ¸¸æˆï¼Œéš¾åº¦è®¾ç½®ï¼Œé€€å‡ºç­‰é€‰é¡¹
+	ç”¨æˆ·é€šè¿‡w/sæ¥é€‰æ‹©å¯¹åº”çš„æŒ‰é’®ï¼Œå›è½¦è¿›è¡Œé€‰æ‹©
 
-		½øÈëÓÎÏ·£º
-		Íæ¼ÒÑ¡Ôñºó½øÈëÓÎÏ·£¬½øÈëµØÍ¼£¬²¢³õÊ¼»¯µØÍ¼ºÍÌ¹¿Ë
+		å¼€å§‹æ¸¸æˆï¼š
+		å½“é€‰ä¸­å¼€å§‹æ¸¸æˆæ—¶ï¼Œè·³è½¬æ¸¸æˆä¸»å‡½æ•°ï¼Œç›´æ¥è¿›å…¥æ¸¸æˆã€‚
 
-		ÉèÖÃÄÑ¶È£º
-		ÉèÖÃ¶ÔÓ¦µÄÄÑ¶È½øĞĞÓÎÏ·
+		éš¾åº¦è®¾ç½®ï¼š
+		å½“é€‰ä¸­éš¾åº¦è®¾ç½®æ—¶ï¼Œè·³è½¬éš¾åº¦é€‰æ‹©å‡½æ•°ï¼Œè¿›è¡Œå¯¹æ•Œæ–¹å¦å…‹è¡€é‡ä»¥åŠæ”»å‡»åŠ›è¿›è¡Œå˜åŒ–ç­‰æ“ä½œã€‚
+		è°ƒæ•´å®Œæ¯•ä¹‹åéœ€è¦escè¿”å›èœå•ç„¶åæ‰å¯ä»¥è¿›å…¥æ¸¸æˆã€‚
 
-		¹ØÓÚ¿ª·¢ÈËÔ±
-		Íæ¼Òµã»÷ºó½øÈëÒ³Ãæ£¬Õ¹Ê¾¿ª·¢ÈËÔ±Ãûµ¥
+		é€€å‡ºæ¸¸æˆï¼š
+		å½“é€‰ä¸­é€€å‡ºæ—¶ï¼Œç›´æ¥é€€å‡ºç¨‹åºã€‚
 
-		ÍË³öÓÎÏ·
-		Íæ¼ÒÑ¡ÔñºóÍË³öÓÎÏ·
+		å…³äºå¼€å‘äººå‘˜
+		è·³è½¬ç›¸å…³ä¿¡æ¯é¡µé¢ï¼Œå±•ç¤ºå¼€å‘äººå‘˜ä¿¡æ¯
 
-	ÓÎÏ·½çÃæ
-		Õ¹Ê¾µØÍ¼ºÍÌ¹¿Ë£¬ÓëÍæ¼Ò¶ÔÁ¢·½µÄÌ¹¿Ë×Ô¶¯ÒÆ¶¯ºÍ¿ª»ğ
-		°´ÏÂwsad£º½øĞĞÉÏÏÂ×óÓÒ·½ÏòµÄÒÆ¶¯
-		°´ÏÂ¿Õ¸ñ¼ü£º¶Ô×Ô¼ºÕıÇ°·½·¢ÉäÅÚµ¯
-		±»»÷ÖĞ£º¿ÛÑª
-		ÈôÓĞÒ»·½ÎŞÉú´æÌ¹¿Ë£¬ÔòÓÎÏ·½áÊø,»Øµ½Ö÷²Ëµ¥
+		// æ¸¸æˆè¿›è¡Œä¸­çš„å¼€å§‹é¡µé¢
 
-	ÔİÍ£½çÃæ
-	Õ¹Ê¾·µ»ØÓÎÏ·ºÍÍË³öÓÎÏ·°´Å¥£¬Í¬Ê±ÓÎÏ·ÔİÍ£
+æ¸¸æˆè¿‡ç¨‹
+	å±•ç¤ºåœ°å›¾å’Œå¦å…‹ï¼Œç©å®¶æ§åˆ¶å·±æ–¹å¦å…‹è¿›è¡Œè‡ªåŠ¨ç§»åŠ¨å’Œå¼€ç«
+	æ“ä½œwsadæ§åˆ¶å·±æ–¹å¦å…‹è¿›è¡Œä¸Šä¸‹å·¦å³ç§»åŠ¨
+	æŒ‰ä¸‹ç©ºæ ¼æ§åˆ¶å·±æ–¹å‘å‰å‘å°„å­å¼¹
+	æ’åˆ°å¢™ï¼Œæ‰è¡€
+	å½“æ€æ­»æ‰€æœ‰æ•Œæ–¹å¦å…‹æ—¶ï¼Œæ¸¸æˆèƒœåˆ©,è¿”å›ä¸»èœå•
+
+	æš‚åœç•Œé¢
+	å±•ç¤ºç»§ç»­æ¸¸æˆã€é€€å‡ºæ¸¸æˆæŒ‰é’®ï¼ŒåŒæ—¶æ¸¸æˆæš‚åœ
 */
 
 /*
-	½çÃæµ÷ÓÃ
-		1¡¢²Ëµ¥½çÃæ
-		2¡¢²Ëµ¥½çÃæµ÷ÓÃÓÎÏ·½çÃæ
-		3¡¢ÓÎÏ·½çÃæµ÷ÓÃÔİÍ£½çÃæ
-		4¡¢ÔİÍ£½çÃæµ÷ÓÃ²Ëµ¥½çÃæ
+	åŠŸèƒ½æ¨¡å—
+		1.èœå•ç•Œé¢
+		2.èœå•ç•Œé¢è½¬åˆ°æ¸¸æˆç•Œé¢
+		3.æ¸¸æˆç•Œé¢è½¬åˆ°æš‚åœç•Œé¢
+		4.æš‚åœç•Œé¢è½¬åˆ°èœå•ç•Œé¢
 */
 
 //-----------------view------------------------
 /*
-	¸ºÔğÈË£º
-	¹¦ÄÜ£ºÕ¹Ê¾½øÈëÓÎÏ·£¬ÉèÖÃÄÑ¶È£¬ÍË³öµÄÑ¡Ïî, ¹ØÓÚÎÒÃÇ
-		½øÈëÓÎÏ·£º
-			Íæ¼ÒÑ¡Ôñ½øÈëÓÎÏ·Ê±µ÷ÓÃÓÎÏ·½çÃæº¯Êı£¬Ö±½Ó½øÈëÓÎÏ·¡£
-		ÉèÖÃÄÑ¶È£º
-			Íæ¼ÒÑ¡ÔñÉèÖÃÄÑ¶ÈÊ±µ÷ÓÃÉèÖÃÒ³Ãæº¯Êı£¬µĞ·½Ì¹¿ËÊıÁ¿ºÍÑªÁ¿ÒÔ¼°¹¥»÷Á¦±ä»¯£º¸Äºó¶ËÊı¾İ¡£
-			ÉèÖÃÍêÖ®ºó£¬ĞèÒªesc·µ»ØÖ÷²Ëµ¥£¬È»ºó¿É½øÈëÓÎÏ·¡£
-		ÍË³öÓÎÏ·£º
-			Íæ¼ÒÑ¡ÔñÍË³öÊ±µ÷ÓÃÍË³öº¯Êı£¬Ö±½Ó½áÊøÓÎÏ·¡£
-		¹ØÓÚÎÒÃÇ£º
-			Õ¹Ê¾ÍÅ¶ÓĞÅÏ¢
-		// ÓÎÏ·ÔËĞĞµÄ×î¿ªÊ¼Ò³Ãæ
+	åŠŸèƒ½æè¿°ï¼š
+	åŠŸèƒ½ï¼šå±•ç¤ºå¼€å§‹æ¸¸æˆï¼Œéš¾åº¦è®¾ç½®ï¼Œé€€å‡ºç­‰é€‰é¡¹, å…³äºæˆ‘ä»¬
+		å¼€å§‹æ¸¸æˆï¼š
+			å½“é€‰ä¸­å¼€å§‹æ¸¸æˆæ—¶ï¼Œè·³è½¬æ¸¸æˆä¸»å‡½æ•°ï¼Œç›´æ¥è¿›å…¥æ¸¸æˆã€‚
+		éš¾åº¦è®¾ç½®ï¼š
+			å½“é€‰ä¸­éš¾åº¦è®¾ç½®æ—¶ï¼Œè·³è½¬éš¾åº¦é€‰æ‹©å‡½æ•°ï¼Œè¿›è¡Œå¯¹æ•Œæ–¹å¦å…‹è¡€é‡ä»¥åŠæ”»å‡»åŠ›è¿›è¡Œå˜åŒ–ç­‰æ“ä½œã€‚
+			è°ƒæ•´å®Œæ¯•ä¹‹åéœ€è¦escè¿”å›èœå•ç„¶åæ‰å¯ä»¥è¿›å…¥æ¸¸æˆã€‚
+		é€€å‡ºæ¸¸æˆï¼š
+			å½“é€‰ä¸­é€€å‡ºæ—¶ï¼Œç›´æ¥é€€å‡ºç¨‹åºã€‚
+		å…³äºæˆ‘ä»¬ï¼š
+			å±•ç¤ºå›¢é˜Ÿä¿¡æ¯
+		// æ¸¸æˆè¿›è¡Œä¸­çš„å¼€å§‹é¡µé¢
 */
 void MenuView();
 
 /*
-* ÓÎÏ·½çÃæ
-	¸ºÔğÈË£ºunder a bushel
-	¹¦ÄÜ£º
+* æ¸¸æˆç•Œé¢
+	åŠŸèƒ½æè¿°ï¼š
 */
-// Ã¿Ò»´Î£¬µØÍ¼ÓëµØÍ¼Ã¿Ò»´Î×´Ì¬¸üĞÂ
-// ¶¼ÔÚÒ»¸öĞÂµØÍ¼ÉÏ½øĞĞÌí¼Ó£¬¸ù¾İÌ¹¿ËºÍ×Óµ¯µÄ×ø±ê£ºÎ»ÖÃºÍ·½Ïò
-void GameView()   //ÓÎÏ·½çÃæÊÓÍ¼
+// æ¯ä¸€å¸§ï¼Œåœ°å›¾å’Œå¦å…‹æ¯ä¸€å¸§çŠ¶æ€æ¸²æŸ“
+// åœ¨ä¸€ä¸ªæ–°çš„åœ°å›¾ä¸Šè¿›è¡Œæ“ä½œï¼ŒåŒ…æ‹¬å¦å…‹å’Œå­å¼¹çš„åæ ‡ï¼šä½ç½®å’Œæ–¹å‘
+void GameView()   //æ¸¸æˆä¸»ç•Œé¢è§†å›¾
 {
-	InitMap();  //³õÊ¼»¯µØÍ¼
-	// InitMap(map1);  //³õÊ¼»¯µØÍ¼
-	EnemyInit();  //³õÊ¼»¯µĞ·½Ì¹¿ËµÄÎ»ÖÃ
-	PlayerInit(); //³õÊ¼»¯Íæ¼ÒÌ¹¿ËµÄÎ»ÖÃ
+	InitMap();  //åˆå§‹åŒ–åœ°å›¾
+	// InitMap(map1);  //åˆå§‹åŒ–åœ°å›¾
+	EnemyInit();  //åˆå§‹åŒ–æ•Œæ–¹å¦å…‹çš„ä½ç½®
+	PlayerInit(); //åˆå§‹åŒ–å·±æ–¹å¦å…‹çš„ä½ç½®
 
-	GameView_ShowMap(); //ÏÔÊ¾µØÍ¼
-	GameView_ShowTank(); //ÏÔÊ¾Ì¹¿Ë
+	// åˆå§‹æ¸²æŸ“
+	clear_screen();
+	GameView_ShowMap(); //æ˜¾ç¤ºåœ°å›¾
+	GameView_ShowTank(); //æ˜¾ç¤ºå¦å…‹
+	present_screen();
 
-	while (!IsWin())  // ÓÎÏ·Èç¹û»¹Ã»ÓĞÊ¤Àû
+	while (!IsWin())  // æ¸¸æˆå¾ªç¯æ²¡æœ‰èƒœåˆ©
 	{
-		if (player.hp <= 0)    //ÅĞ¶ÏÍæ¼ÒµÄÉúÃüÖµÊÇ·ñĞ¡ÓÚ»òµÈÓÚ 0
+		if (player.hp <= 0)    //åˆ¤æ–­ç©å®¶çš„ç”Ÿå‘½å€¼æ˜¯å¦å°äºæˆ–ç­‰äº 0
 		{
-			GameView_ShowLose(); //µ÷ÓÃ failView º¯ÊıÏÔÊ¾Ê§°ÜÊÓÍ¼
-			/*MenuView();*/   //·µ»Øµ½²Ëµ¥½çÃæ
+			GameView_ShowLose(); //è°ƒç”¨ failView å‡½æ•°æ˜¾ç¤ºå¤±è´¥è§†å›¾
+			/*MenuView();*/   //è¿”å›ä¸»èœå•ç•Œé¢
 			break;
 		}
 
-		if (GetAsyncKeyState(VK_ESCAPE))  //¼ì²âÓÃ»§ÊäÈëµÄ¼üÅÌÊÂ¼şÊÇ·ñÎª ESC ¼ü
-		{
-			MenuView();  //ÈôÊÇÔòµ÷ÓÃ menuView º¯Êı·µ»Øµ½²Ëµ¥½çÃæ
+		// å¤„ç†ESCå’Œçª—å£äº‹ä»¶
+		SDL_Event e;
+		while (SDL_PollEvent(&e)) {
+			if (e.type == SDL_QUIT) {
+				exit(0);
+			}
+			if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) {
+				MenuView();  //è°ƒç”¨èœå• menuView å‡½æ•°è¿”å›ä¸»èœå•ç•Œé¢
+			}
 		}
 
-		Move(); // µ÷ÓÃ Move¡¢Shoot ºÍ Update º¯Êı£¬ÕâĞ©º¯ÊıĞèÒªÊµÏÖÌ¹¿ËºÍ×Óµ¯µÄÒÆ¶¯¡¢Éä»÷ºÍ×´Ì¬¸üĞÂ¡£
-		//¿ª»ğ
-		if(GetAsyncKeyState(VK_SPACE))
+		Move(); // è°ƒç”¨ Moveã€Shoot å’Œ Update å‡½æ•°ï¼šè¿™äº›å‡½æ•°éœ€è¦å®ç°å¦å…‹å’Œå­å¼¹çš„ç§»åŠ¨ã€å°„å‡»å’ŒçŠ¶æ€æ›´æ–°ã€‚
+		//å°„å‡»
+		const Uint8* keys = SDL_GetKeyboardState(NULL);
+		if (keys[SDL_SCANCODE_SPACE])
 			PlayerShoot();
 		EnemyShoot();
 		// Update();
 		Update();
-		GameView_ShowMap(); //ÏÔÊ¾µØÍ¼µÄĞÂ×´Ì¬
-		GameView_ShowBullet(); //º¯ÊıÓÃÓÚÏÔÊ¾×Óµ¯µÄĞÂ×´Ì¬
-		GameView_ShowTank(); //ÏÔÊ¾Ì¹¿ËµÄĞÂ×´Ì¬
+		
+		// æ¸²æŸ“å¸§
+		clear_screen();
+		GameView_ShowMap(); //æ˜¾ç¤ºåœ°å›¾çš„æœ€æ–°çŠ¶æ€
+		GameView_ShowBullet(); //å†è¿›è¡Œå­å¼¹æ˜¾ç¤ºæ›´æ–°çŠ¶æ€
+		GameView_ShowTank(); //æ˜¾ç¤ºå¦å…‹çš„æœ€æ–°çŠ¶æ€
+		present_screen();
+		
+		SDL_Delay(16); // ~60 FPSï¼Œæ§åˆ¶å¸§ç‡
 	}
 
-	if (IsWin())  //Èç¹ûÓÎÏ·Ê¤Àû£¬Ôòµ÷ÓÃ winView º¯ÊıÏÔÊ¾Ê¤ÀûÊÓÍ¼£¬²¢·µ»Øµ½²Ëµ¥½çÃæ¡£
+	if (IsWin())  //å¦‚æœæ¸¸æˆèƒœåˆ©ï¼Œè°ƒç”¨ winView å‡½æ•°æ˜¾ç¤ºèƒœåˆ©ç•Œé¢ï¼Œå¹¶è¿”å›ä¸»èœå•ç•Œé¢ã€‚
 	{
 		GameView_ShowWIN();
 		/*MenuView();*/
@@ -152,10 +283,10 @@ void GameView()   //ÓÎÏ·½çÃæÊÓÍ¼
 }
 
 /*
-	¸ºÔğÈË:Õç×Óº­£¨¿ÚË®¼¦£©
-	¿ª»ğ
-	Ê×ÏÈÅĞ¶ÏÍæ¼Ò×Óµ¯ÊÇ·ñ´ïµ½ÉÏÏŞ£¬0-3£¬Ö±½Ó±éÀú0-3£¬ÕÒµ½Ò»¸öis_live == false,break
-	Íæ¼ÒÔÚÄÄ£¬×Óµ¯³õÊ¼»¯¾ÍÔÚÄÄ
+	åˆ›å»ºè€…:æ¡ƒä»å’Œæ¯›è¡€æ—º
+	åŠŸèƒ½
+	ç”¨æ¥åˆ¤æ–­ç©å®¶å­å¼¹æ˜¯å¦åˆ°è¾¾ä¸Šé™ï¼Œ0-3è·³è¿‡ç›´æ¥è¿”å›0-3å¹¶æ‰¾åˆ°ç¬¬ä¸€ä¸ªis_live == false,break
+	å°„å‡»æ¨¡å—ï¼šå­å¼¹åˆå§‹åŒ–å‘å°„
 */
 void PlayerShoot()
 {
@@ -167,7 +298,7 @@ void PlayerShoot()
 	{
 		if (P_bullets[i].is_live == false)
 		{
-			//³õÊ¼»¯×Óµ¯
+			//åˆå§‹åŒ–å­å¼¹
 			P_bullets[i].x = player.x;
 			P_bullets[i].y = player.y;
 			P_bullets[i].dir = player.dir;
@@ -179,11 +310,11 @@ void PlayerShoot()
 }
 
 /*
-	¸ºÔğÈË:Õç×Óº­£¨¿ÚË®¼¦£©
-	ÊäÈë£ºµĞÈË½á¹¹ÌåÊı×é
-	µĞÈË·¢Éä×Óµ¯£¬×Ô¶¯·¢Éä,±éÀúµĞÈËÌ¹¿Ë
-	Ê×ÏÈÓÃËæ»úÊıÅĞ¶ÏÊÇ·ñÒª·¢Éä£¬ÓÃËæ»úÊı%2,²úÉú0»ò1
-	if Òª·¢Éä £¬±éÀú×Óµ¯Êı×é
+	åˆ›å»ºè€…:æ¡ƒä»å’Œæ¯›è¡€æ—º
+	è¾“å…¥ï¼šæ•Œäººç»“æ„ä½“æ•°ç»„
+	æ•Œäººå‘å°„å­å¼¹è‡ªåŠ¨å°„å‡»,ç”±æ•Œæ–¹å¦å…‹
+	å…ˆé€šè¿‡éšæœºæ•°åˆ¤æ–­æ˜¯å¦è¦å‘å°„ï¼Œéšæœºæ•°%2,è¿”å›0æˆ–1
+	if è¦å‘å°„ åˆ™å¾ªç¯å­å¼¹æ•°ç»„
 */
 void EnemyShoot()
 {
@@ -191,12 +322,12 @@ void EnemyShoot()
 	if ((clock() - start) < 3000)
 		return;
 	start = clock();
-	for (int i = 0; i < ENEMIES_NUM; i++)  //±éÀúËùÓĞµĞÈËÌ¹¿Ë
+	for (int i = 0; i < ENEMIES_NUM; i++)  //éå†æ‰€æœ‰æ•Œæ–¹å¦å…‹
 	{
 		if (enemies[i].hp > 0) {
 			for (auto& j : E_bullets)
 			{
-				if (j.is_live == false) //Ö»ÒªÓĞÒ»¿Å×Óµ¯²»´æÔÚ£¬Ôò·¢Éä£¬Èç¹ûÈı¿Å¶¼ÒÑ¾­´æÔÚ£¬Ôò²»·¢Éä×Óµ¯
+				if (j.is_live == false) //åªè¦ä¸€ä¸ªå­å¼¹ä¸å­˜æ´»ï¼Œå‘å°„ï¼Œå¦åˆ™è‹¥éƒ½å·²ç»å­˜åœ¨ï¼Œåˆ™ä¸å‘å°„å­å¼¹
 				{
 					j.x = enemies[i].x;
 					j.y = enemies[i].y;
@@ -211,81 +342,70 @@ void EnemyShoot()
 }
 
 /*
-	¸ºÔğÈË:Õç×Óº­£¨¿ÚË®¼¦£©
-	¹¦ÄÜ£º
-		Íæ¼ÒÒÆ¶¯¡¢×Óµ¯ÒÆ¶¯£¨¶Ô×Óµ¯»÷ÖĞÄ¿±êµÄ´¦Àí£©¡¢¸÷ÖÖÅö×²¼ì²â
+	åˆ›å»ºè€…:æ¡ƒä»å’Œæ¯›è¡€æ—º
+	åŠŸèƒ½ï¼š
+		è°ƒç”¨ç§»åŠ¨å‡½æ•°ï¼Œå­å¼¹ç§»åŠ¨å‡½æ•°å’Œç¢°æ’æ£€æµ‹ç­‰
 */
 void Move()
 {
 	bool move = false;
-	if (GetAsyncKeyState('W') || GetAsyncKeyState(VK_UP))
+	const Uint8* keys = SDL_GetKeyboardState(NULL);
+	if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP])
 	{
 		player.dir = UP;
 		move = true;
 	}
-	else if (GetAsyncKeyState('S') || GetAsyncKeyState(VK_DOWN))
+	else if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN])
 	{
 		player.dir = DOWN;
 		move = true;
 	}
-	else if (GetAsyncKeyState('A') || GetAsyncKeyState(VK_LEFT))
+	else if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT])
 	{
 		player.dir = LEFT;
 		move = true;
 	}
-	else if (GetAsyncKeyState('D') || GetAsyncKeyState(VK_RIGHT))
+	else if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT])
 	{
 		player.dir = RIGHT;
 		move = true;
-	};//°´¼ü¸Ä·½Ïò
+	};//è®¾ç½®æ–¹å‘
 
 
 
 	if (move) {
-		PlayerMove();   //player.dir ÊÇÈ«¾Ö±äÁ¿£¬²»ÓÃ´«²Î
+		PlayerMove();   //player.dir æ˜¯å…¨å±€å˜é‡æ‰€ä»¥èƒ½è°ƒç”¨
 	}
-	EnemiesMove();  //µĞÈËÒÆ¶¯ÊÇËæ»úµÄ
+	EnemiesMove();  //æ•Œäººç§»åŠ¨å‡½æ•°
 	PlayerBulletMove();
 	EnemyBulletMove();
 }
 
 ///*
-//* Èç¹ûÍæ¼Ò·½ÏòÉÏÇ°ÃæµÄÒ»¸ñ²»ÊÇ¿ÕµØ
+//* åˆ¤æ–­æˆ‘æ–¹å¦å…‹å‰æ–¹æ˜¯å¦ä¸ºç©ºåœ°
 //*/
 //bool PlayerCollision();
 
 
 /*
-	¸ºÔğÈË£ºĞ¡ yang
-	¹¦ÄÜ£º
-		¸ù¾İmapÊı×éÉú³ÉµØÍ¼
+	åˆ›å»ºè€…ï¼šå° yang
+	åŠŸèƒ½ï¼š
+		æ ¹æ®mapæ•°ç»„ç”Ÿæˆåœ°å›¾
 */
-void GameView_ShowMap()	// Ì¹¿ËÊÇÈ«¾ÖµÄ£¬²»ĞèÒª´«²Î
+void GameView_ShowMap()	// å¦å…‹æ˜¯å…¨å±€çš„ï¼Œä¸éœ€è¦ä¼ å‚
 //void GameView_ShowMap(tank player)
 {
-	// ¿ªÆôË«»º³å»úÖÆ
-	setbkmode(TRANSPARENT);     // ÉèÖÃ±³¾°Í¸Ã÷
-	BeginBatchDraw();           // ¿ªÊ¼ÅúÁ¿»æÍ¼
+	//ç»˜åˆ¶èƒŒæ™¯
+	draw_image("images/æ¸¸æˆä¸»ç•Œé¢èƒŒæ™¯.jpg", 0, 0, 700, 700);
 
-	//»ñÈ¡²¢¼ÓÔØÍ¼Æ¬¶ÔÏó
-	//Â·¾¶µÃÕûºÏÈ·¶¨ºó²ÅÄÜÈ·¶¨£¬²»Î¨Ò» ------ ¡° ¡±
-	IMAGE image_WALL, image_back, image_RED_HP;
-	// IMAGE image_WALL, image_back, image_RED_HP, image_BLUE_HP;
-	loadimage(&image_WALL, ".//images//wall.jpg", CELL_SIZE, CELL_SIZE);
-	loadimage(&image_back, ".//images//ÓÎÏ·Ö÷½çÃæ±³¾°.jpg", 700, 700);
-	loadimage(&image_RED_HP, ".//images//red_hp_bar.jpg", CELL_SIZE, CELL_SIZE);
-	// loadimage(&image_BLUE_HP, ".//images//blue_hp.jpg", 30, 30);	// version1°æ±¾Ä¿Ç°²»»­µĞ·½µÄÑªÌõ
-
-	//±³¾°äÖÈ¾
-	putimage(0, 0, &image_back);
-
-	//ºì·½Ì¹¿ËHPäÖÈ¾
+	//çº¢è‰²æ–¹HPæ¸²æŸ“
+	SDL_Texture* hp_tex = load_texture("images/red_hp_bar.jpg");
 	for (int i = 0; i < player.hp; i++)
 	{
-		putimage(100 + i * 30 , 10, &image_RED_HP);
+		render_texture(hp_tex, 100 + i * 30, 10, CELL_SIZE, CELL_SIZE);
 	}
 
-	////À¶·½Ì¹¿ËHPäÖÈ¾
+	////è“è‰²æ–¹HPæ¸²æŸ“
 	//for (int j = 0; j < player.hp; j++)
 	//{
 	//	putimage(570 - j * 30, 120, &image_RED_HP);
@@ -295,25 +415,27 @@ void GameView_ShowMap()	// Ì¹¿ËÊÇÈ«¾ÖµÄ£¬²»ĞèÒª´«²Î
 	for (auto& i : enemies) {
 		if (i.hp <= 0) dieNum++;
 	}
-	//»÷°ÜÏÔÊ¾ÊµÊ±äÖÈ¾
-	settextcolor((157, 157, 157));
-	settextstyle(30, 0, "·½ÕıÊæÌå");
-	outtextxy(110, 660, "»÷°Ü£º");
-	outtextxy(185, 660, to_string(dieNum).data());
-	outtextxy(210, 660, "/");
-	outtextxy(225, 660, "10");
+	
+	//æ–‡æœ¬æ¸²æŸ“æ€æ•Œæ•°
+	SDL_Color text_color = {157, 157, 157, 255};
+	render_text("æ€æ•Œï¼š", 110, 660, text_color);
+	render_int(dieNum, 185, 660, text_color);
+	render_text("/", 210, 660, text_color);
+	render_text("10", 225, 660, text_color);
 
-	outtextxy(325, 660, string("¹¥»÷Á¦£º" + to_string(player.attack)).data());
+	//å½“å‰æ”»å‡»åŠ›
+	string atk_str = "å½“å‰æ”»å‡»åŠ›" + to_string(player.attack);
+	render_text(atk_str.c_str(), 325, 660, text_color);
 
-
-	//Ç½ÌåµÄäÖÈ¾
+	//å¢™å£çº¹ç†æ¸²æŸ“
+	SDL_Texture* wall_tex = load_texture("images/wall.jpg");
 	for (int i = 0; i < MAP_CELL_NUM; i++)
 	{
 		for (int j = 0; j < MAP_CELL_NUM; j++)
 		{
 			if (map[i][j] == WALL)
 			{
-				putimage(j * CELL_SIZE + X_OFFSET, i * CELL_SIZE + Y_OFFSET, &image_WALL);
+				render_texture(wall_tex, j * CELL_SIZE + X_OFFSET, i * CELL_SIZE + Y_OFFSET, CELL_SIZE, CELL_SIZE);
 			}
 		}
 	}
@@ -321,110 +443,63 @@ void GameView_ShowMap()	// Ì¹¿ËÊÇÈ«¾ÖµÄ£¬²»ĞèÒª´«²Î
 
 
 /*
-	¸ºÔğÈË£º
-	¹¦ÄÜ£ºÊä³öÅÚµ¯ÌùÍ¼
+	åˆ›å»ºè€…ï¼š
+	åŠŸèƒ½ï¼šæ¸²æŸ“å­å¼¹åˆ°åœ°å›¾
 */
 // void GameView_ShowBullet();
 // void GameView_ShowBullet(bullet b);
 
 /*
-	¸ºÔğÈË£ºĞ¡ yang
-	¹¦ÄÜ£ºÊä³öÌ¹¿ËÌùÍ¼
+	åˆ›å»ºè€…ï¼šå° yang
+	åŠŸèƒ½ï¼šæ¸²æŸ“å¦å…‹åˆ°åœ°å›¾
 
 */
 void GameView_ShowTank()
 // void GameView_ShowTank(tank player, tank enemies[])
 {
-	// ¿ªÆôË«»º³å»úÖÆ
-	setbkmode(TRANSPARENT);     // ÉèÖÃ±³¾°Í¸Ã÷
-	BeginBatchDraw();           // ¿ªÊ¼ÅúÁ¿»æÍ¼
+	//æˆ‘æ–¹å¦å…‹çº¹ç†
+	SDL_Texture* red_up = load_texture("images/red_up_b.png");
+	SDL_Texture* red_down = load_texture("images/red_down_b.png");
+	SDL_Texture* red_left = load_texture("images/red_left_b.png");
+	SDL_Texture* red_right = load_texture("images/red_right_b.png");
 
-	//ÉèÖÃÌ¹¿ËÍ¼Æ¬¶ÔÏó
-	IMAGE image_REDtank_UP[2], image_REDtank_DOWN[2], image_REDtank_LEFT[2], image_REDtank_RIGHT[2],
+	//æ•Œæ–¹å¦å…‹çº¹ç†
+	SDL_Texture* blue_up = load_texture("images/blue_up_b.png");
+	SDL_Texture* blue_down = load_texture("images/blue_down_b.png");
+	SDL_Texture* blue_left = load_texture("images/blue_left_b.png");
+	SDL_Texture* blue_right = load_texture("images/blue_right_b.png");
 
-		image_BLUEtank_UP[2], image_BLUEtank_DOWN[2], image_BLUEtank_LEFT[2], image_BLUEtank_RIGHT[2],
+	//æ­»äº¡å¦å…‹çº¹ç†
+	SDL_Texture* dead_tank = load_texture("images/dead_tank_b.png");
 
-		image_BLUE_DEADtank[2];
-
-	//¼ÓÔØµØÍ¼
-	//Â·¾¶µÃÕûºÏÈ·¶¨ºó²ÅÄÜÈ·¶¨£¬²»Î¨Ò» ------ ¡° ¡±
-
-	loadimage(&image_REDtank_DOWN[White], ".//images//red_down_w.png", CELL_SIZE, CELL_SIZE);
-	loadimage(&image_REDtank_DOWN[Black], ".//images//red_down_b.png", CELL_SIZE, CELL_SIZE);
-
-	loadimage(&image_REDtank_UP[White], ".//images//red_up_w.png", CELL_SIZE, CELL_SIZE);
-	loadimage(&image_REDtank_UP[Black], ".//images//red_up_b.png", CELL_SIZE, CELL_SIZE);
-
-	loadimage(&image_REDtank_LEFT[White], ".//images//red_left_w.png", CELL_SIZE, CELL_SIZE);
-	loadimage(&image_REDtank_LEFT[Black], ".//images//red_left_b.png", CELL_SIZE, CELL_SIZE);
-
-	loadimage(&image_REDtank_RIGHT[White], ".//images//red_right_w.png", CELL_SIZE, CELL_SIZE);
-	loadimage(&image_REDtank_RIGHT[Black], ".//images//red_right_b.png", CELL_SIZE, CELL_SIZE);
-
-
-	loadimage(&image_BLUEtank_UP[White], ".//images//blue_up_w.png", CELL_SIZE, CELL_SIZE);
-	loadimage(&image_BLUEtank_UP[Black], ".//images//blue_up_b.png", CELL_SIZE, CELL_SIZE);
-
-	loadimage(&image_BLUEtank_DOWN[White], ".//images//blue_down_w.png", CELL_SIZE, CELL_SIZE);
-	loadimage(&image_BLUEtank_DOWN[Black], ".//images//blue_down_b.png", CELL_SIZE, CELL_SIZE);
-
-	loadimage(&image_BLUEtank_LEFT[White], ".//images//blue_left_w.png", CELL_SIZE, CELL_SIZE);
-	loadimage(&image_BLUEtank_LEFT[Black], ".//images//blue_left_b.png", CELL_SIZE, CELL_SIZE);
-
-	loadimage(&image_BLUEtank_RIGHT[White], ".//images//blue_right_w.png", CELL_SIZE, CELL_SIZE);
-	loadimage(&image_BLUEtank_RIGHT[Black], ".//images//blue_right_b.png", CELL_SIZE, CELL_SIZE);
-
-	// loadimage(&image_RED_DEADtank, "./±¨·ÏÌ¹¿Ë.png", CELL_SIZE, CELL_SIZE); // Íæ¼ÒÌ¹¿Ë±¨·Ïºó¼´ÒâÎ¶×ÅÓÎÏ·½áÊø£¬Ö±½Óµ¯³öÓÎÏ·Ê§°ÜÒ³Ãæ£¬Òò´Ë²»ĞèÒªÏÔÊ¾×Ô¼ºµÄ±¨·Ï×´Ì¬
-	loadimage(&image_BLUE_DEADtank[White], ".//images//dead_tank_w.png", CELL_SIZE, CELL_SIZE);
-	loadimage(&image_BLUE_DEADtank[Black], ".//images//dead_tank_b.png", CELL_SIZE, CELL_SIZE);
-	//loadimage(&image_BLANK, ".//images//blank.jpg", CELL_SIZE, CELL_SIZE);
-
-
-
-
-	//äÖÈ¾µØÍ¼ÔªËØ
+	//æ¸²æŸ“åœ°å›¾å…ƒç´ 
 	for (int i = 0; i < MAP_CELL_NUM; i++)
 	{
 		for (int j = 0; j < MAP_CELL_NUM; j++)
 		{
-			//if (map[i][j] == BLANK)
-			//{
-			//	 putimage(j * CELL_SIZE + X_OFFSET, i * CELL_SIZE + Y_OFFSET, &image_BLANK); // ÄÚÍ¼
-			//}
-
-			if ((map[i][j] == RED_TANK && player.dir == LEFT))
+			if (map[i][j] == RED_TANK && player.dir == LEFT)
 			{
-				putimage(player.x * CELL_SIZE + X_OFFSET, player.y * CELL_SIZE + Y_OFFSET, &image_REDtank_LEFT[White], SRCAND);
-				putimage(player.x * CELL_SIZE + X_OFFSET, player.y * CELL_SIZE + Y_OFFSET, &image_REDtank_LEFT[Black], SRCPAINT);
+				render_texture(red_left, player.x * CELL_SIZE + X_OFFSET, player.y * CELL_SIZE + Y_OFFSET, CELL_SIZE, CELL_SIZE);
 			}
 
 			if (map[i][j] == RED_TANK && player.dir == RIGHT)
 			{
-				putimage(player.x * CELL_SIZE + X_OFFSET, player.y * CELL_SIZE + Y_OFFSET, &image_REDtank_RIGHT[White], SRCAND);
-				putimage(player.x * CELL_SIZE + X_OFFSET, player.y * CELL_SIZE + Y_OFFSET, &image_REDtank_RIGHT[Black], SRCPAINT);
+				render_texture(red_right, player.x * CELL_SIZE + X_OFFSET, player.y * CELL_SIZE + Y_OFFSET, CELL_SIZE, CELL_SIZE);
 			}
 
 			if (map[i][j] == RED_TANK && player.dir == DOWN)
 			{
-				putimage(player.x * CELL_SIZE + X_OFFSET, player.y * CELL_SIZE + Y_OFFSET, &image_REDtank_DOWN[White], SRCAND);
-				putimage(player.x * CELL_SIZE + X_OFFSET, player.y * CELL_SIZE + Y_OFFSET, &image_REDtank_DOWN[Black], SRCPAINT);
+				render_texture(red_down, player.x * CELL_SIZE + X_OFFSET, player.y * CELL_SIZE + Y_OFFSET, CELL_SIZE, CELL_SIZE);
 			}
 
 			if (map[i][j] == RED_TANK && player.dir == UP)
 			{
-				putimage(player.x * CELL_SIZE + X_OFFSET, player.y * CELL_SIZE + Y_OFFSET, &image_REDtank_UP[White], SRCAND);
-				putimage(player.x * CELL_SIZE + X_OFFSET, player.y * CELL_SIZE + Y_OFFSET, &image_REDtank_UP[Black], SRCPAINT);
+				render_texture(red_up, player.x * CELL_SIZE + X_OFFSET, player.y * CELL_SIZE + Y_OFFSET, CELL_SIZE, CELL_SIZE);
 			}
-
-			//if (map[i][j] == RED_DEAD_TANK)
-			//{
-
-			//	putimage(j * CELL_SIZE + X_OFFSET, i * CELL_SIZE + Y_OFFSET, &image_RED_DEADtank);
-			//}
 		}
 	}
 
-	//äÖÈ¾À¶·½Ì¹¿Ë
+	//æ¸²æŸ“æ•Œæ–¹å¦å…‹
 	for (int i = 0; i < ENEMIES_NUM; i++)
 	{
 		if (enemies[i].is_taken)
@@ -433,213 +508,134 @@ void GameView_ShowTank()
 			switch (enemies[i].dir)
 			{
 			case UP:
-				putimage(enemies[i].x * CELL_SIZE + X_OFFSET, enemies[i].y * CELL_SIZE + Y_OFFSET, &image_BLUEtank_UP[White], SRCAND);
-				putimage(enemies[i].x * CELL_SIZE + X_OFFSET, enemies[i].y * CELL_SIZE + Y_OFFSET, &image_BLUEtank_UP[Black], SRCPAINT);
+				render_texture(blue_up, enemies[i].x * CELL_SIZE + X_OFFSET, enemies[i].y * CELL_SIZE + Y_OFFSET, CELL_SIZE, CELL_SIZE);
 				break;
 			case DOWN:
-				putimage(enemies[i].x * CELL_SIZE + X_OFFSET, enemies[i].y * CELL_SIZE + Y_OFFSET, &image_BLUEtank_DOWN[White], SRCAND);
-				putimage(enemies[i].x * CELL_SIZE + X_OFFSET, enemies[i].y * CELL_SIZE + Y_OFFSET, &image_BLUEtank_DOWN[Black], SRCPAINT);
+				render_texture(blue_down, enemies[i].x * CELL_SIZE + X_OFFSET, enemies[i].y * CELL_SIZE + Y_OFFSET, CELL_SIZE, CELL_SIZE);
 				break;
 			case LEFT:
-				putimage(enemies[i].x * CELL_SIZE + X_OFFSET, enemies[i].y * CELL_SIZE + Y_OFFSET, &image_BLUEtank_LEFT[White], SRCAND);
-				putimage(enemies[i].x * CELL_SIZE + X_OFFSET, enemies[i].y * CELL_SIZE + Y_OFFSET, &image_BLUEtank_LEFT[Black], SRCPAINT);
+				render_texture(blue_left, enemies[i].x * CELL_SIZE + X_OFFSET, enemies[i].y * CELL_SIZE + Y_OFFSET, CELL_SIZE, CELL_SIZE);
 				break;
 			case RIGHT:
-				putimage(enemies[i].x * CELL_SIZE + X_OFFSET, enemies[i].y * CELL_SIZE + Y_OFFSET, &image_BLUEtank_RIGHT[White], SRCAND);
-				putimage(enemies[i].x * CELL_SIZE + X_OFFSET, enemies[i].y * CELL_SIZE + Y_OFFSET, &image_BLUEtank_RIGHT[Black], SRCPAINT);
+				render_texture(blue_right, enemies[i].x * CELL_SIZE + X_OFFSET, enemies[i].y * CELL_SIZE + Y_OFFSET, CELL_SIZE, CELL_SIZE);
 				break;
 			default:
 				break;
 			}
 		}
 		else {
-			putimage(enemies[i].x * CELL_SIZE + X_OFFSET, enemies[i].y * CELL_SIZE + Y_OFFSET, &image_BLUE_DEADtank[White], SRCAND);
-			putimage(enemies[i].x * CELL_SIZE + X_OFFSET, enemies[i].y * CELL_SIZE + Y_OFFSET, &image_BLUE_DEADtank[Black], SRCPAINT);
+			render_texture(dead_tank, enemies[i].x * CELL_SIZE + X_OFFSET, enemies[i].y * CELL_SIZE + Y_OFFSET, CELL_SIZE, CELL_SIZE);
 		}
 	}
-
-	  // ½áÊøÅúÁ¿»æÍ¼²¢ÏÔÊ¾Í¼Ïñ
-    EndBatchDraw();             // ½áÊøÅúÁ¿»æÍ¼
 }
 
-
-IMAGE image_BULLET[4][2];
+// å­å¼¹çº¹ç†ç¼“å­˜ï¼ˆä»…åŠ è½½ä¸€æ¬¡ï¼‰
+SDL_Texture* g_bullet_tex[4] = {NULL, NULL, NULL, NULL};
 
 void GameView_ShowBullet()
 {
-	bool b = true;
-	if (b) {
-		b = false;
-		loadimage(&image_BULLET[UP][White], ".//images//B_UP_w.png", CELL_SIZE / 2 / 2, CELL_SIZE / 2);
-		loadimage(&image_BULLET[UP][Black], ".//images//B_UP_b.png", CELL_SIZE / 2 / 2, CELL_SIZE / 2);
-		loadimage(&image_BULLET[DOWN][White], ".//images//B_DOWN_w.png", CELL_SIZE / 2 / 2, CELL_SIZE / 2);
-		loadimage(&image_BULLET[DOWN][Black], ".//images//B_DOWN_b.png", CELL_SIZE / 2 / 2, CELL_SIZE / 2);
-		loadimage(&image_BULLET[LEFT][White], ".//images//B_LEFT_w.png", CELL_SIZE / 2, CELL_SIZE / 2 / 2);
-		loadimage(&image_BULLET[LEFT][Black], ".//images//B_LEFT_b.png", CELL_SIZE / 2, CELL_SIZE / 2 / 2);
-		loadimage(&image_BULLET[RIGHT][White], ".//images//B_RIGHT_w.png", CELL_SIZE / 2, CELL_SIZE / 2 / 2);
-		loadimage(&image_BULLET[RIGHT][Black], ".//images//B_RIGHT_b.png", CELL_SIZE / 2, CELL_SIZE / 2 / 2);
+	// é¦–æ¬¡ä½¿ç”¨æ—¶åŠ è½½å­å¼¹çº¹ç†
+	if (!g_bullet_tex[UP]) {
+		g_bullet_tex[UP] = load_texture("images/B_UP_b.png");
+		g_bullet_tex[DOWN] = load_texture("images/B_DOWN_b.png");
+		g_bullet_tex[LEFT] = load_texture("images/B_LEFT_b.png");
+		g_bullet_tex[RIGHT] = load_texture("images/B_RIGHT_b.png");
 	}
-	for (int i = 0; i < BULLET_NUM; i++) {  //»æÖÆÍæ¼Ò×Óµ¯
+
+	for (int i = 0; i < BULLET_NUM; i++) {  //éå†ç©å®¶å­å¼¹
 		if (P_bullets[i].is_live) {
 			int x = P_bullets[i].x * CELL_SIZE + X_OFFSET;
 			int y = P_bullets[i].y * CELL_SIZE + Y_OFFSET;
-			putimage((P_bullets[i].dir > DOWN ? x : x + 10.5), (P_bullets[i].dir > DOWN ? y + 10.5 : y), &image_BULLET[P_bullets[i].dir][White], SRCAND);
-			putimage((P_bullets[i].dir > DOWN ? x : x + 10.5), (P_bullets[i].dir > DOWN ? y + 10.5 : y), &image_BULLET[P_bullets[i].dir][Black], SRCPAINT);
+			int tex_x = (P_bullets[i].dir > DOWN ? x : x + 10);
+			int tex_y = (P_bullets[i].dir > DOWN ? y + 10 : y);
+			int bw = (P_bullets[i].dir > DOWN ? CELL_SIZE / 2 : CELL_SIZE / 2 / 2);
+			int bh = (P_bullets[i].dir > DOWN ? CELL_SIZE / 2 / 2 : CELL_SIZE / 2);
+			render_texture(g_bullet_tex[P_bullets[i].dir], tex_x, tex_y, bw, bh);
 		}
 	}
-	for (int i = 0; i < BULLET_NUM * ENEMIES_NUM; i++) {  //»æÖÆµĞ·½×Óµ¯
+	for (int i = 0; i < BULLET_NUM * ENEMIES_NUM; i++) {  //ç»˜åˆ¶æ•Œæ–¹å­å¼¹
 		if (E_bullets[i].is_live) {
 			int x = E_bullets[i].x * CELL_SIZE + X_OFFSET;
 			int y = E_bullets[i].y * CELL_SIZE + Y_OFFSET;
-			putimage((E_bullets[i].dir > DOWN ? x : x + 10.5), (E_bullets[i].dir > DOWN ? y + 10.5 : y), &image_BULLET[E_bullets[i].dir][White], SRCAND);
-			putimage((E_bullets[i].dir > DOWN ? x : x + 10.5), (E_bullets[i].dir > DOWN ? y + 10.5 : y), &image_BULLET[E_bullets[i].dir][Black], SRCPAINT);
+			int tex_x = (E_bullets[i].dir > DOWN ? x : x + 10);
+			int tex_y = (E_bullets[i].dir > DOWN ? y + 10 : y);
+			int bw = (E_bullets[i].dir > DOWN ? CELL_SIZE / 2 : CELL_SIZE / 2 / 2);
+			int bh = (E_bullets[i].dir > DOWN ? CELL_SIZE / 2 / 2 : CELL_SIZE / 2);
+			render_texture(g_bullet_tex[E_bullets[i].dir], tex_x, tex_y, bw, bh);
 		}
 	}
-
-	/*for (int i = 0; i < 50; i++)
-	{
-		for (int j = 0; j < 50; j++)
-		{
-			if (map[i][j] == BULLET && bullets[i].dir == UP)
-			{
-				putimage(j * PIEXL1 + X + (PIEXL1 - PIEXL2) / 2, i * PIEXL1 + (PIEXL1 - PIEXL2) / 2, &image_BULLET_UP);
-			}
-			if (map[i][j] == BULLET && BULLET.dir == DOWN)
-			{
-				putimage(j * PIEXL1 + X + (PIEXL1 - PIEXL2) / 2, i * PIEXL1 + (PIEXL1 - PIEXL2) / 2, &image_BULLET_DOWN);
-			}
-			if (map[i][j] == BULLET && BULLET.dir == RIGHT)
-			{
-				putimage(j * PIEXL1 + X + (PIEXL1 - PIEXL2) / 2, i * PIEXL1 + (PIEXL1 - PIEXL2) / 2, &image_BULLET_RIGHT);
-			}
-			if (map[i][j] == BULLET && BULLET.dir == LEFT)
-			{
-				putimage(j * PIEXL1 + X + (PIEXL1 - PIEXL2) / 2, i * PIEXL1 + (PIEXL1 - PIEXL2) / 2, &image_BULLET_LEFT);
-			}
-		}
-	}*/
 }
 
 /*
-	¸ºÔğÈË£º²¼Æü
-	¹¦ÄÜ£ºÊä³öÊ¤Àû½çÃæ
+	åˆ›å»ºè€…ï¼šå‡Œé›¶
+	åŠŸèƒ½ï¼šæ˜¾ç¤ºèƒœåˆ©ç•Œé¢
 */
 void GameView_ShowWIN()
 {
-	cleardevice();
-	setbkmode(TRANSPARENT);
-	IMAGE img;
-	loadimage(&img, ".//images//Ê¤Àû.png", 700, 700);
-	putimage(0, 0, &img);
-	IMAGE img_back;
-	loadimage(&img_back, ".//images//·µ»Ø°´Å¥.jpg", 150, 50);
-	putimage(30, 550, &img_back);
-	//¼üÅÌÊó±ê²Ù×÷
-	ExMessage msg;
+	clear_screen();
+	draw_image("images/èƒœåˆ©.png", 0, 0, 700, 700);
+	draw_image("images/è¿”å›æŒ‰é’®.jpg", 30, 550, 150, 50);
+	present_screen();
+	
+	bool goto_menu = false;
 	while (true)
 	{
-		//¼üÅÌ²Ù×÷
-		if (_kbhit())
-		{
-			char key = _getch();//×èÈûº¯Êı£¬²»ÊäÈëÒ»Ö±µÈ
-			//printf("%d,%c\n", key, key);
-			switch (key)
-			{
-			case 27://ÉÏ¼ü
-				//·µ»Ø²Ëµ¥½çÃæ
-				MenuView();
-				//printf("·µ»Ø²Ëµ¥½çÃæ/n");
-				return;
-				break;
-			}
+		int ev = handle_menu_events(goto_menu);
+		if (goto_menu) {
+			MenuView();
+			return;
 		}
-
-		//Êó±ê²Ù×÷
-		if (peekmessage(&msg, WH_MOUSE))
-		{
-			switch (msg.message)
-			{
-			case WM_LBUTTONDOWN:
-
-				//·µ»Øµ½²Ëµ¥½çÃæ
-				if (msg.x >= 30 && msg.x <= 180 && msg.y >= 550 && msg.y <= 600)
+		if (ev == 1) {
+			//é¼ æ ‡ç‚¹å‡» - åˆ¤æ–­è¿”å›æŒ‰é’®åŒºåŸŸ
+			// ç”¨SDL_GetMouseStateè·å–ç‚¹å‡»åæ ‡
+			int mx, my;
+			Uint32 buttons = SDL_GetMouseState(&mx, &my);
+			if (buttons & SDL_BUTTON(SDL_BUTTON_LEFT)) {
+				if (mx >= 30 && mx <= 180 && my >= 550 && my <= 600)
 				{
 					MenuView();
 					return;
-					//printf("·µ»Øµ½²Ëµ¥½çÃæ\n");
-					//Ìø×ªµ½ÉèÖÃÄÑ¶È½çÃæ
 				}
-				break;
-			default:
-				break;
 			}
 		}
+		SDL_Delay(16);
 	}
-	//char s[] = "°´ÈÎÒâ¼ü·µ»ØÖ÷²Ëµ¥";
-	//outtextxy(250, 400, s);
-	//_getch();
 }
 
 /*
-	¸ºÔğÈË£º²¼Æü
-	¹¦ÄÜ£ºÊä³öÊ§°Ü½çÃæ
+	åˆ›å»ºè€…ï¼šå‡Œé›¶
+	åŠŸèƒ½ï¼šæ˜¾ç¤ºå¤±è´¥ç•Œé¢
 
 */
 
 void GameView_ShowLose()
 {
-	cleardevice();
-	setbkmode(TRANSPARENT);
-	IMAGE img;
-	loadimage(&img, ".//images//Ê§°Ü.png", 700, 700);
-	putimage(0, 0, &img);
-	IMAGE img_back;
-	loadimage(&img_back, ".//images//·µ»Ø°´Å¥.jpg", 150, 50);
-	putimage(30, 550, &img_back);
-	//¼üÅÌÊó±ê²Ù×÷
-	ExMessage msg;
+	clear_screen();
+	draw_image("images/å¤±è´¥.png", 0, 0, 700, 700);
+	draw_image("images/è¿”å›æŒ‰é’®.jpg", 30, 550, 150, 50);
+	present_screen();
+	
+	bool goto_menu = false;
 	while (true)
 	{
-		//¼üÅÌ²Ù×÷
-		if (_kbhit())
-		{
-			char key = _getch();//×èÈûº¯Êı£¬²»ÊäÈëÒ»Ö±µÈ
-			//printf("%d,%c\n", key, key);
-			switch (key)
-			{
-			case 27://ÉÏ¼ü
-				//·µ»Ø²Ëµ¥½çÃæ
-				MenuView();
-				//printf("·µ»Ø²Ëµ¥½çÃæ/n");
-				return;
-				break;
-			}
+		int ev = handle_menu_events(goto_menu);
+		if (goto_menu) {
+			MenuView();
+			return;
 		}
-
-		//Êó±ê²Ù×÷
-		if (peekmessage(&msg, WH_MOUSE))
-		{
-			switch (msg.message)
-			{
-			case WM_LBUTTONDOWN:
-
-				//·µ»Øµ½²Ëµ¥½çÃæ
-				if (msg.x >= 30 && msg.x <= 180 && msg.y >= 550 && msg.y <= 600)
+		if (ev == 1) {
+			int mx, my;
+			Uint32 buttons = SDL_GetMouseState(&mx, &my);
+			if (buttons & SDL_BUTTON(SDL_BUTTON_LEFT)) {
+				if (mx >= 30 && mx <= 180 && my >= 550 && my <= 600)
 				{
 					MenuView();
 					return;
-					//printf("·µ»Øµ½²Ëµ¥½çÃæ\n");
-					//Ìø×ªµ½ÉèÖÃÄÑ¶È½çÃæ
 				}
-				break;
-			default:
-				break;
 			}
 		}
+		SDL_Delay(16);
 	}
-	//char s[] = "°´ÈÎÒâ¼ü·µ»ØÖ÷²Ëµ¥";
-	//outtextxy(250, 400, s);
-	//_getch();
 }
 
 //------------------view-------------------
@@ -647,13 +643,13 @@ void GameView_ShowLose()
 //-------------------service---------------
 
 /*
-* Ë¢ĞÂµØÍ¼
+* åˆ·æ–°åœ°å›¾
 */
  void Update()
 {
-	 InitMap();		//ÓÃÔ­ÓĞµÄµØÍ¼Êı¾İ¸²¸ÇÒ»±émap
+	 InitMap();		//æŠŠåŸæœ‰çš„åœ°å›¾æ•°æ®å†èµ‹å€¼ä¸€æ¬¡map
 
-	 map[player.x][player.y] = RED_TANK;	//±éÀúÍæ¼Ò¡¢µĞÈË¡¢×Óµ¯Êı×é£¬¸ù¾İÎ»ÖÃĞÅÏ¢Ğ´Èëµ½µØÍ¼
+	 map[player.x][player.y] = RED_TANK;	//æŠŠç©å®¶ã€æ•Œäººã€å­å¼¹æ•°ç»„ï¼Œå°†ä½ç½®ä¿¡æ¯å†™å…¥åˆ°åœ°å›¾
 	 
 	 for (int i = 0; i < ENEMIES_NUM; i++) {  
 		 if (enemies[i].hp > 0) {
@@ -664,13 +660,13 @@ void GameView_ShowLose()
 		 }
 	 }
 
-	 //for (int j = 0; j < BULLET_NUM; j++) {       //Íæ¼Ò×Óµ¯
+	 //for (int j = 0; j < BULLET_NUM; j++) {       //ç©å®¶å­å¼¹
 		// if (P_bullets[j].is_live == true) {
 		//	 map[enemies[j].x][enemies[j].y] = BULLET;
 		// }
 	 //}
 
-	 //for (int k = 0; k < BULLET_NUM * ENEMIES_NUM; k++) {       //µĞ·½×Óµ¯
+	 //for (int k = 0; k < BULLET_NUM * ENEMIES_NUM; k++) {       //æ•Œæ–¹å­å¼¹
 		// if (E_bullets[k].is_live == true) {
 		//	 map[enemies[k].x][enemies[k].y] = BULLET;
 		// }
@@ -678,19 +674,19 @@ void GameView_ShowLose()
 }
 
 /*
-	¸ºÔğÈË£ºÁõ²©
-	¹¦ÄÜ£º³õÊ¼»¯Îª½öËÄÖÜÓĞÇ½µÄ¿Õ°×µØÍ¼
+	åˆ›å»ºè€…ï¼šå‡Œé›¶
+	åŠŸèƒ½ï¼šåˆå§‹åŒ–ä¸ºå‘¨å›´æ˜¯å¢™å£çš„ç©ºç™½åœ°å›¾
 */
 void InitMap()
 {
-	// ³õÊ¼»¯µØÍ¼
+	// åˆå§‹åŒ–åœ°å›¾
 	for (int i = 0; i < MAP_CELL_NUM; i++) {
 		for (int j = 0; j < MAP_CELL_NUM; j++) {
-			// Èç¹ûÊÇËÄÖÜµÄÎ»ÖÃ£¬Éè¶¨Îª WALL
+			// å¦‚æœæ˜¯è¾¹ç¼˜çš„ä½ç½®ï¼Œè®¾å®šä¸º WALL
 			if (i == 0 || i == MAP_CELL_NUM - 1 || j == 0 || j == MAP_CELL_NUM - 1) {
 				map[i][j] = WALL;
 			}
-			// ÆäËûÎ»ÖÃÉè¶¨Îª BLANK
+			// å…¶ä»–ä½ç½®è®¾å®šä¸º BLANK
 			else {
 				map[i][j] = BLANK;
 			}
@@ -699,8 +695,8 @@ void InitMap()
 }
 
 /*
-	¸ºÔğÈË£ºÁõ²©
-	¹¦ÄÜ£ºÍØÕ¹°æµÄµØÍ¼³õÊ¼»¯£¬µ÷ÓÃmap.hÎÄ¼ş´«ÈëµØÍ¼Êı×é
+	åˆ›å»ºè€…ï¼šå‡Œé›¶
+	åŠŸèƒ½ï¼šæ‰©å±•åŠŸèƒ½çš„åœ°å›¾åˆå§‹åŒ–ï¼ˆæ ¹æ®map.hæ–‡ä»¶é¢„è®¾åœ°å›¾æ•°æ®ï¼‰
 */
 //void InitMap(const int preset_map[MAP_CELL_NUM][MAP_CELL_NUM]) {
 //	for (int i = 0; i < MAP_CELL_NUM; i++) {
@@ -711,10 +707,10 @@ void InitMap()
 //}
 
 /*
-	¸ºÔğÈË£ºÉ¥É¥³¬ÈË
-	¹¦ÄÜ£º
-		½ÓÊÕ·½Ïò²ÎÊı£¬ÅĞ¶ÏÌ¹¿ËÒÆ¶¯µÄ¿ÉĞĞĞÔ
-		ÊµÏÖÌ¹¿ËÒÆ¶¯
+	åˆ›å»ºè€…ï¼šä¸§ä¸§çš„å’¸é±¼
+	åŠŸèƒ½ï¼š
+		æ ¹æ®ä¼ å…¥çš„æ–¹å‘å‚æ•°åˆ¤æ–­å¦å…‹ç§»åŠ¨çš„å¯è¡Œæ€§
+		å®ç°å¦å…‹ç§»åŠ¨
 */
 void PlayerMove() {
 	static clock_t start = clock() - 100;
@@ -722,14 +718,14 @@ void PlayerMove() {
 		return;
 	start = clock();
 	if (player.dir == UP) {
-		switch (TankMoveCheck(player.dir, player)) {	//¿ÕµØ,µĞ·½Ì¹¿Ë,×Óµ¯,µĞ·½±¨·ÏÌ¹¿Ë,Ç½
+		switch (TankMoveCheck(player.dir, player)) {	//ç©ºåœ°,æ•Œæ–¹å¦å…‹,å­å¼¹,æ•Œæ–¹æ­»äº¡å¦å…‹,å¢™
 		case BLANK:
 			player.y--;
 			break;
 		case BULLET:
 			player.y--;
 			player.hp--;
-			for (int i = 0; i <= BULLET_NUM * ENEMIES_NUM; i++) {		//ÕÒ³öÄÄ¿Å×Óµ¯ÈÃÆä±¨Ïú
+			for (int i = 0; i <= BULLET_NUM * ENEMIES_NUM; i++) {		//æ‰¾å‡ºå¹¶å¹²æ‰é‚£é¢—å­å¼¹æŠ¥é”€
 				if (E_bullets[i].x == player.x && E_bullets[i].y == player.y) {
 					E_bullets[i].is_live = false;
 				}
@@ -739,8 +735,8 @@ void PlayerMove() {
 			player.y--;
 			player.attack++;
 			if(player.hp < 5) player.hp++;
-			for (int i = 0; i < ENEMIES_NUM; i++) {			//Ñ­»·±éÀúÌ¹¿ËÊı×é
-				if (player.x == enemies[i].x && player.y == enemies[i].y) //ÕÒ¸ÃÎ»ÖÃÊÇÄÄÁ¾Ì¹¿Ë
+			for (int i = 0; i < ENEMIES_NUM; i++) {			//å¾ªç¯æ•Œäººå¦å…‹æ•°ç»„
+				if (player.x == enemies[i].x && player.y == enemies[i].y) //æ‰¾ä¸ªä½ç½®ä¸‹æ— æ•Œå¦å…‹
 					enemies[i].is_taken = true;
 			}
 			break;
@@ -751,14 +747,14 @@ void PlayerMove() {
 			
 	}
 	else if (player.dir == DOWN) {
-		switch (TankMoveCheck(player.dir, player)) {	//¿ÕµØ,µĞ·½Ì¹¿Ë,×Óµ¯,µĞ·½±¨·ÏÌ¹¿Ë,Ç½
+		switch (TankMoveCheck(player.dir, player)) {	//ç©ºåœ°,æ•Œæ–¹å¦å…‹,å­å¼¹,æ•Œæ–¹æ­»äº¡å¦å…‹,å¢™
 		case BLANK:
 			player.y++;
 			break;
 		case BULLET:
 			player.y++;
 			player.hp--;
-			for (int i = 0; i <= BULLET_NUM * ENEMIES_NUM; i++) {		//ÕÒ³öÄÄ¿Å×Óµ¯ÈÃÆä±¨Ïú
+			for (int i = 0; i <= BULLET_NUM * ENEMIES_NUM; i++) {		//æ‰¾å‡ºå¹¶å¹²æ‰é‚£é¢—å­å¼¹æŠ¥é”€
 				if (E_bullets[i].x == player.x && E_bullets[i].y == player.y) {
 					E_bullets[i].is_live = false;
 				}
@@ -768,8 +764,8 @@ void PlayerMove() {
 			player.y++;
 			player.attack++;
 			if (player.hp < 5) player.hp++;
-			for (int i = 0; i < ENEMIES_NUM; i++) {			//Ñ­»·±éÀúÌ¹¿ËÊı×é
-				if (player.x == enemies[i].x && player.y == enemies[i].y) //ÕÒ¸ÃÎ»ÖÃÊÇÄÄÁ¾Ì¹¿Ë
+			for (int i = 0; i < ENEMIES_NUM; i++) {			//å¾ªç¯æ•Œäººå¦å…‹æ•°ç»„
+				if (player.x == enemies[i].x && player.y == enemies[i].y) //æ‰¾ä¸ªä½ç½®ä¸‹æ— æ•Œå¦å…‹
 					enemies[i].is_taken = true;
 			}
 			break;
@@ -778,14 +774,14 @@ void PlayerMove() {
 		}
 	}
 	else if (player.dir == LEFT) {
-		switch (TankMoveCheck(player.dir, player)) {	//¿ÕµØ,µĞ·½Ì¹¿Ë,×Óµ¯,µĞ·½±¨·ÏÌ¹¿Ë,Ç½
+		switch (TankMoveCheck(player.dir, player)) {	//ç©ºåœ°,æ•Œæ–¹å¦å…‹,å­å¼¹,æ•Œæ–¹æ­»äº¡å¦å…‹,å¢™
 		case BLANK:
 			player.x--;
 			break;
 		case BULLET:
 			player.x--;
 			player.hp--;
-			for (int i = 0; i <= BULLET_NUM * ENEMIES_NUM; i++) {		//ÕÒ³öÄÄ¿Å×Óµ¯ÈÃÆä±¨Ïú
+			for (int i = 0; i <= BULLET_NUM * ENEMIES_NUM; i++) {		//æ‰¾å‡ºå¹¶å¹²æ‰é‚£é¢—å­å¼¹æŠ¥é”€
 				if (E_bullets[i].x == player.x && E_bullets[i].y == player.y) {
 					E_bullets[i].is_live = false;
 				}
@@ -795,8 +791,8 @@ void PlayerMove() {
 			player.x--;
 			player.attack++;
 			if (player.hp < 5) player.hp++;
-			for (int i = 0; i < ENEMIES_NUM; i++) {			//Ñ­»·±éÀúÌ¹¿ËÊı×é
-				if (player.x == enemies[i].x && player.y == enemies[i].y) //ÕÒ¸ÃÎ»ÖÃÊÇÄÄÁ¾Ì¹¿Ë
+			for (int i = 0; i < ENEMIES_NUM; i++) {			//å¾ªç¯æ•Œäººå¦å…‹æ•°ç»„
+				if (player.x == enemies[i].x && player.y == enemies[i].y) //æ‰¾ä¸ªä½ç½®ä¸‹æ— æ•Œå¦å…‹
 					enemies[i].is_taken = true;
 			}
 			break;
@@ -805,14 +801,14 @@ void PlayerMove() {
 		}
 	}
 	else if (player.dir == RIGHT) {
-		switch (TankMoveCheck(player.dir, player)) {	//¿ÕµØ,µĞ·½Ì¹¿Ë,×Óµ¯,µĞ·½±¨·ÏÌ¹¿Ë,Ç½
+		switch (TankMoveCheck(player.dir, player)) {	//ç©ºåœ°,æ•Œæ–¹å¦å…‹,å­å¼¹,æ•Œæ–¹æ­»äº¡å¦å…‹,å¢™
 		case BLANK:
 			player.x++;
 			break;
 		case BULLET:
 			player.x++;
 			player.hp--;
-			for (int i = 0; i <= BULLET_NUM * ENEMIES_NUM; i++) {		//ÕÒ³öÄÄ¿Å×Óµ¯ÈÃÆä±¨Ïú
+			for (int i = 0; i <= BULLET_NUM * ENEMIES_NUM; i++) {		//æ‰¾å‡ºå¹¶å¹²æ‰é‚£é¢—å­å¼¹æŠ¥é”€
 				if (E_bullets[i].x == player.x && E_bullets[i].y == player.y) {
 					E_bullets[i].is_live = false;
 				}
@@ -822,8 +818,8 @@ void PlayerMove() {
 			player.x++;
 			player.attack++;
 			if (player.hp < 5) player.hp++;
-			for (int i = 0; i < ENEMIES_NUM; i++) {			//Ñ­»·±éÀúÌ¹¿ËÊı×é
-				if (player.x == enemies[i].x && player.y == enemies[i].y) //ÕÒ¸ÃÎ»ÖÃÊÇÄÄÁ¾Ì¹¿Ë
+			for (int i = 0; i < ENEMIES_NUM; i++) {			//å¾ªç¯æ•Œäººå¦å…‹æ•°ç»„
+				if (player.x == enemies[i].x && player.y == enemies[i].y) //æ‰¾ä¸ªä½ç½®ä¸‹æ— æ•Œå¦å…‹
 					enemies[i].is_taken = true;
 			}
 			break;
@@ -831,17 +827,17 @@ void PlayerMove() {
 			break;
 		}
 	}
-}//×²µ½Ç½ºÍµĞ·½Ì¹¿ËÌ¹¿Ë²»»áÒÆ¶¯£¬²»×öĞŞ¸Ä
+}//æ’å¢™å’Œæ•Œæ–¹å¦å…‹å¦å…‹ä¸ç§»åŠ¨å°†ä¸ä¼šä¿®æ”¹
 
 /*
-	¸ºÔğÈË£ºÉ¥É¥³¬ÈË
-	¹¦ÄÜ£ºÌ¹¿ËÅö×²¼ì²â£º¼ì²âÊÇ·ñÅöµ½Ç½¡¢µĞ·½±¨·ÏÌ¹¿Ë¡¢µĞ·½Ì¹¿Ë¡¢¿ÕµØ
-	Õë¶Ô²»Í¬µÄÇé¿ö½øĞĞ²»Í¬µÄ´¦Àí
-	0->¿ÕµØ¡¢1->±íÊ¾Ç½¡¢2->Íæ¼ÒÌ¹¿Ë¡¢3->µĞÈËÌ¹¿Ë¡¢4->±¨·ÏÌ¹¿Ë
-	¸ù¾İÏÂÒ»²½Î»ÖÃµÄ×ø±ê£¨¸ù¾İplayer.dir¿ÉËã£©£¬¼ì²â¸Ã×ø±êÉÏÊÇÊ²Ã´Çé¿ö
+	åˆ›å»ºè€…ï¼šä¸§ä¸§çš„å’¸é±¼
+	åŠŸèƒ½ï¼šå¦å…‹ç¢°æ’æ£€æµ‹ï¼šæ£€æµ‹æ˜¯å¦ä¸ºå¢™å£ã€æ•Œæ–¹æ­»äº¡å¦å…‹ã€æ•Œæ–¹å¦å…‹ã€ç©ºåœ°
+	å¯¹ä¸åŒç±»å‹è¿›è¡Œä¸åŒçš„å¤„ç†
+	0->ç©ºåœ°ã€1->è¡¨ç¤ºå¢™ã€2->å·±æ–¹å¦å…‹ã€3->æ•Œæ–¹å¦å…‹ã€4->æ­»äº¡å¦å…‹
+	è¿”å›å€¼ä¸ºä¸‹ä¸€ä¸ªä½ç½®çš„åæ ‡ï¼ˆæ ¹æ®player.dirè®¡ç®—ï¼‰ï¼Œå¹¶è¿”å›è¯¥ä½ç½®å­˜å‚¨çš„æšä¸¾å€¼
 */
-int TankMoveCheck(int dir, tank tank) {	//Ì¹¿ËÄÜ·ñÒÆ¶¯¼ì²â,·µ»Ø¼ì²âÎ»ÖÃ´æ´¢µÄÃ¶¾ÙÖµ
-	int ret = 0; // Ä¬ÈÏ·µ»ØÖµÎª 0
+int TankMoveCheck(int dir, tank tank) {	//å¦å…‹èƒ½å¦ç§»åŠ¨æ£€æŸ¥,è¿”å›æ£€æµ‹ä½ç½®å­˜å‚¨çš„æšä¸¾å€¼
+	int ret = 0; // é»˜è®¤è¿”å›å€¼ä¸º 0
 	switch (dir) {
 	case UP:
 		return map[tank.x][tank.y - 1];
@@ -855,25 +851,25 @@ int TankMoveCheck(int dir, tank tank) {	//Ì¹¿ËÄÜ·ñÒÆ¶¯¼ì²â,·µ»Ø¼ì²âÎ»ÖÃ´æ´¢µÄÃ¶¾
 	case RIGHT:
 		return map[tank.x + 1][tank.y];
 		break;
-	default: // Ìí¼ÓÄ¬ÈÏ·ÖÖ§
+	default: // æ·»åŠ é»˜è®¤åˆ†æ”¯
 		break;
 	}
 	return ret;
 }
 
 /*
-	¸ºÔğÈË£º¿µ±¦
-	¹¦ÄÜ£º½ÓÊÜ×Óµ¯Êı×é£¬¶ÔÃ¿Ò»¸ö×Óµ¯½øĞĞ´¦Àí
-	Ê×ÏÈ¿Ï¶¨µÃ¼ÆËãËüµÄÄ©×´Ì¬Î»ÖÃ£¬£¨1£¬2£©-¡·£¨1£¬5£©£º£¨1£¬2£©¡¢£¨1£¬3£©¡¢£¨1£¬4£©¡¢£¨1£¬5£©
-	×Óµ¯Åö×²¼ì²â£º¼ì²âÊÇ·ñÅöµ½Ç½¡¢µĞ·½±¨·ÏÌ¹¿Ë¡¢µĞ·½Ì¹¿Ë¡¢Íæ¼Ò×Óµ¯¡¢µĞ·½×Óµ¯¡¢¿ÕµØ¡¢Íæ¼ÒÌ¹¿Ë¡£
+	åˆ›å»ºè€…ï¼šå‡Œé›¶
+	åŠŸèƒ½ï¼šéå†å­å¼¹æ•°ç»„ï¼Œå¯¹æ¯ä¸€ä¸ªå­å¼¹è¿›è¡Œå¤„ç†
+	é¦–å…ˆè‚¯å®šè¦ç”¨ä¸ªå¤–å¾ªç¯éå†æ‰€æœ‰å­å¼¹ï¼Œåˆ†1,2,......1,5. 12,13,14,15,16...
+	å­å¼¹ç¢°æ’æ£€æµ‹ï¼šæ£€æµ‹æ˜¯å¦ä¸ºå¢™å£ã€æ•Œæ–¹æ­»äº¡å¦å…‹ã€æ•Œæ–¹å¦å…‹ã€ç©å®¶å­å¼¹ã€æ•Œæ–¹å­å¼¹ã€ç©ºåœ°ã€å·±æ–¹å¦å…‹ã€‚
 */
 
 /*
-	¸ºÔğÈË£º¿µ±¦
+	åˆ›å»ºè€…ï¼šå‡Œé›¶
 */
-int BulletMoveCheck(int dir, bullet bul) //·µ»Øµ±Ç°Ä¿±êÇøÓòµÄmapÊı×éÖµ
+int BulletMoveCheck(int dir, bullet bul) //è¿”å›å½“å‰ç›®æ ‡ä½ç½®çš„mapæšä¸¾å€¼
 {
-	int ret = 0; // Ä¬ÈÏ·µ»ØÖµÎª 0
+	int ret = 0; // é»˜è®¤è¿”å›å€¼ä¸º 0
 	switch (dir) {
 	case UP:
 		return map[bul.x][bul.y - 1];
@@ -887,37 +883,37 @@ int BulletMoveCheck(int dir, bullet bul) //·µ»Øµ±Ç°Ä¿±êÇøÓòµÄmapÊı×éÖµ
 	case RIGHT:
 		return map[bul.x + 1][bul.y];
 		break;
-	default: // Ìí¼ÓÄ¬ÈÏ·ÖÖ§
+	default: // æ·»åŠ é»˜è®¤åˆ†æ”¯
 		return ret;
 		break;
 	}
 }
 
 /*
-	¸ºÔğÈË£ºÉ¥É¥³¬ÈË
-	¹¦ÄÜ£º
-		Ëæ»úÒÆ¶¯£¬wasd£¬Ëæ»úÉú³ÉÊı£¬¶Ô4½øĞĞÈ¡Ä£0123
-		·½Ïò¶¨ÁËÖ®ºó-¡·ÏÈÅĞ¶ÏÏÂÒ»¸öÎ»ÖÃµÄ×´Ì¬£¬È»ºó½øĞĞÏàÓ¦²Ù×÷
-		ÑÓÊ±ÒÆ¶¯£¬¸Ä±ä·½Ïò£¬ÅĞ¶ÏµĞÈËÒÆ¶¯µÄ¿ÉĞĞĞÔÊµÏÖµĞÈËÒÆ¶¯
+	åˆ›å»ºè€…ï¼šä¸§ä¸§çš„å’¸é±¼
+	åŠŸèƒ½ï¼š
+		é€šè¿‡éšæœºç§»åŠ¨(wasd)å’Œæ–¹å‘å–ä½™4å–æ¨¡0123
+		ç”Ÿæˆæ–¹å‘ä¹‹å-è°ƒç”¨æ£€æŸ¥åˆ¤æ–­ä¸‹ä¸€ä¸ªä½ç½®çš„çŠ¶æ€ç„¶åå†è¿›è¡Œç›¸åº”çš„æ“ä½œ
+		åŒæ—¶ç§»åŠ¨æ—¶æ”¹å˜æ–¹å‘åˆ¤æ–­ä¸‹ä¸€æ­¥ç§»åŠ¨çš„å¯è¡Œæ€§å®ç°éšæœºç§»åŠ¨
 */
-void EnemiesMove() { //´«Èë¹Ø¿¨µĞÈËÊıÁ¿
+void EnemiesMove() { //æ•Œäººæ§åˆ¶å‡½æ•°
 	static clock_t start = clock() - 1000;
 	if((clock() - start) < 1000)
 		return;
 	start = clock();
-	for (int i = 0; i < ENEMIES_NUM; ++i) {	//nÁ¾µĞ·½Ì¹¿ËÒÆ¶¯
+	for (int i = 0; i < ENEMIES_NUM; ++i) {	//nä¸ªæ•Œæ–¹å¦å…‹ç§»åŠ¨
 		if (enemies[i].hp <= 0)
 			continue;
-		int dir = rand() % 4;		//Ëæ»úÉú³ÉµĞ·½Ì¹¿ËµÄÒÆ¶¯·½Ïò
-		if (dir == UP) {		//0ÏòÉÏ
-			enemies[i].dir = UP;	// ½«µ±Ç° enemies[i] µÄ·½Ïò´æÏÂÀ´
-			switch (TankMoveCheck(dir, enemies[i])) {	//¿ÕµØ,µĞ·½Ì¹¿Ë,×Óµ¯,Ç½
+		int dir = rand() % 4;		//éšæœºç”Ÿæˆæ•Œæ–¹å¦å…‹çš„ç§»åŠ¨æ–¹å‘
+		if (dir == UP) {		//0å‘ä¸Š
+			enemies[i].dir = UP;	// æ›´æ–°å½“å‰ enemies[i] çš„æ–¹å‘ä¸ºå‘ä¸Š
+			switch (TankMoveCheck(dir, enemies[i])) {	//ç©ºåœ°,æ•Œæ–¹å¦å…‹,å­å¼¹,å¢™
 			case BLANK:
 				enemies[i].y--;
 				break;
 			case BULLET:
 				enemies[i].y--;
-				for (int i = 0; i < BULLET_NUM; i++) {			//±éÀúÍæ¼Ò×Óµ¯²¿·Ö
+				for (int i = 0; i < BULLET_NUM; i++) {			//éå†ç©å®¶å­å¼¹æ•°ç»„
 					if (P_bullets[i].x == enemies[i].x && P_bullets[i].y == enemies[i].y) {
 						P_bullets[i].is_live = false;
 						enemies[i].hp--;
@@ -926,15 +922,15 @@ void EnemiesMove() { //´«Èë¹Ø¿¨µĞÈËÊıÁ¿
 				break;
 			}
 		}
-		else if (dir == DOWN) {		//1ÏòÏÂ
+		else if (dir == DOWN) {		//1å‘ä¸‹
 			enemies[i].dir = DOWN;
-			switch (TankMoveCheck(dir, enemies[i])) {	//¿ÕµØ,µĞ·½Ì¹¿Ë,×Óµ¯,Ç½
+			switch (TankMoveCheck(dir, enemies[i])) {	//ç©ºåœ°,æ•Œæ–¹å¦å…‹,å­å¼¹,å¢™
 			case BLANK:
 				enemies[i].y++;
 				break;
 			case BULLET:
 				enemies[i].y++;
-				for (int i = 0; i < BULLET_NUM; i++) {			//±éÀúÍæ¼Ò×Óµ¯²¿·Ö
+				for (int i = 0; i < BULLET_NUM; i++) {			//éå†ç©å®¶å­å¼¹æ•°ç»„
 					if (P_bullets[i].x == enemies[i].x && P_bullets[i].y == enemies[i].y) {
 						P_bullets[i].is_live = false;
 						enemies[i].hp--;
@@ -943,15 +939,15 @@ void EnemiesMove() { //´«Èë¹Ø¿¨µĞÈËÊıÁ¿
 				break;
 			}
 		}
-		else if (dir == LEFT) {		//2Ïò×ó
+		else if (dir == LEFT) {		//2å‘å·¦
 			enemies[i].dir = LEFT;
-			switch (TankMoveCheck(dir, enemies[i])) {	//¿ÕµØ,µĞ·½Ì¹¿Ë,×Óµ¯£¬Ç½
+			switch (TankMoveCheck(dir, enemies[i])) {	//ç©ºåœ°,æ•Œæ–¹å¦å…‹,å­å¼¹,å¢™
 			case BLANK:
 				enemies[i].x--;
 				break;
 			case BULLET:
 				enemies[i].x--;
-				for (int i = 0; i < BULLET_NUM; i++) {			//±éÀúÍæ¼Ò×Óµ¯²¿·Ö
+				for (int i = 0; i < BULLET_NUM; i++) {			//éå†ç©å®¶å­å¼¹æ•°ç»„
 					if (P_bullets[i].x == enemies[i].x && P_bullets[i].y == enemies[i].y) {
 						P_bullets[i].is_live = false;
 						enemies[i].hp--;
@@ -960,15 +956,15 @@ void EnemiesMove() { //´«Èë¹Ø¿¨µĞÈËÊıÁ¿
 				break;
 			}
 		}
-		else if (dir == RIGHT) {		//3ÏòÓÒ
+		else if (dir == RIGHT) {		//3å‘å³
 			enemies[i].dir = RIGHT;
-			switch (TankMoveCheck(dir, enemies[i])) {	//¿ÕµØ,µĞ·½Ì¹¿Ë,×Óµ¯,Ç½
+			switch (TankMoveCheck(dir, enemies[i])) {	//ç©ºåœ°,æ•Œæ–¹å¦å…‹,å­å¼¹,å¢™
 			case BLANK:
 				enemies[i].x++;
 				break;
 			case BULLET:
 				enemies[i].x++;
-				for (int i = 0; i < BULLET_NUM; i++) {			//±éÀúÍæ¼Ò×Óµ¯²¿·Ö
+				for (int i = 0; i < BULLET_NUM; i++) {			//éå†ç©å®¶å­å¼¹æ•°ç»„
 					if (P_bullets[i].x == enemies[i].x && P_bullets[i].y == enemies[i].y) {
 						P_bullets[i].is_live = false;
 						enemies[i].hp--;
@@ -981,11 +977,11 @@ void EnemiesMove() { //´«Èë¹Ø¿¨µĞÈËÊıÁ¿
 }
 
 /*
-	¸ºÔğÈË£º¿µ±¦
-	¹¦ÄÜ£º
-		½ÓÊÕ·½Ïò²ÎÊı£¬¸ù¾İBulletMoveCheck()
-º¯ÊıµÄ·µ»ØÖµÅĞ¶Ï×Óµ¯ÒÆ¶¯µÄÇé¿ö
-		ÊµÏÖ×Óµ¯ÒÆ¶¯
+	åˆ›å»ºè€…ï¼šå‡Œé›¶
+	åŠŸèƒ½ï¼š
+		æ ¹æ®ä¼ å…¥çš„æ–¹å‘å‚æ•°è°ƒç”¨BulletMoveCheck()
+	è¿”å›çš„æšä¸¾å€¼åˆ¤æ–­å­å¼¹ç§»åŠ¨ç»“æœ
+		å®ç°å­å¼¹ç§»åŠ¨
 */
 
 void PlayerBulletMove() {
@@ -1000,7 +996,7 @@ void PlayerBulletMove() {
 		{-1, 0},
 		{1, 0},
 	};
-	for (int i = 0; i < BULLET_NUM; i++)  // Íæ¼Ò×Óµ¯
+	for (int i = 0; i < BULLET_NUM; i++)  // éå†å­å¼¹
 	{
 		if (P_bullets[i].is_live == false)
 		{
@@ -1008,10 +1004,10 @@ void PlayerBulletMove() {
 		}
 		else
 		{
-			// ×Óµ¯Åö×²¼ì²â£º¼ì²âÊÇ·ñÅöµ½¿ÕµØ¡¢Ç½¡¢Íæ¼ÒÌ¹¿Ë¡¢µĞ·½Ì¹¿Ë¡¢µĞ·½±¨·ÏÌ¹¿Ë¡¢Íæ¼Ò×Óµ¯¡¢µĞ·½×Óµ¯¡£
-				// 0->¿ÕµØ¡¢1->±íÊ¾Ç½¡¢2->Íæ¼ÒÌ¹¿Ë¡¢3->µĞÈËÌ¹¿Ë¡¢4->±¨·ÏÌ¹¿Ë¡¢5->ÎÒ·½×Óµ¯¡¢6->µĞ·½×Óµ¯
-				// 0 ¿ÕµØ 1 Ç½ 3 µĞ·½Ì¹¿Ë 6 µĞ·½×Óµ¯
-			int type = BulletMoveCheck(P_bullets[i].dir, P_bullets[i]);
+			// å­å¼¹ç¢°æ’æ£€æµ‹ï¼šæ£€æµ‹æ˜¯å¦ç¢°åˆ°ç©ºåœ°ã€å¢™å£ã€å·±æ–¹å¦å…‹ã€æ•Œæ–¹å¦å…‹ã€æ•Œæ–¹æ­»äº¡å¦å…‹ã€ç©å®¶å­å¼¹ã€æ•Œæ–¹å­å¼¹
+				// 0->ç©ºåœ°ã€1->è¡¨ç¤ºå¢™ã€2->å·±æ–¹å¦å…‹ã€3->æ•Œæ–¹å¦å…‹ã€4->æ­»äº¡å¦å…‹ã€5->æˆ‘æ–¹å­å¼¹ã€6->æ•Œæ–¹å­å¼¹
+				// 0 ç©ºåœ° 1 å¢™ 3 æ•Œæ–¹å¦å…‹ 6 æ•Œæ–¹å­å¼¹
+				int type = BulletMoveCheck(P_bullets[i].dir, P_bullets[i]);
 			if (type == BLANK)
 			{
 				P_bullets[i].x += arr[P_bullets[i].dir][0];
@@ -1021,37 +1017,37 @@ void PlayerBulletMove() {
 			{
 				P_bullets[i].is_live = false;
 			}
-			else if (type == BLUE_TANK)    //µĞ·½Ì¹¿Ë
+			else if (type == BLUE_TANK)    //æ•Œæ–¹å¦å…‹
 			{
-				P_bullets[i].is_live = false;				//×Óµ¯Ïú»Ù
-				for (int k = 0; k < ENEMIES_NUM; k++)	//Ì¹¿Ë±éÀú
+				P_bullets[i].is_live = false;				//å­å¼¹æ¶ˆå¤±
+				for (int k = 0; k < ENEMIES_NUM; k++)	//å¦å…‹çˆ†ç‚¸
 				{
 					switch (P_bullets[i].dir) {
 					case UP:
-						if (enemies[k].x == P_bullets[i].x && enemies[k].y == P_bullets[i].y - 1)	//¼ì²âÉÏ·½µĞ·½Ì¹¿ËÊÇÄÄÁ¾
+						if (enemies[k].x == P_bullets[i].x && enemies[k].y == P_bullets[i].y - 1)	//ä½äºå­å¼¹ä¸Šæ–¹æ•Œæ–¹å¦å…‹å—åˆ°ä¼¤å®³
 						{
 							enemies[k].hp -= P_bullets[i].damage;
 						}
 						break;
 					case DOWN:
-						if (enemies[k].x == P_bullets[i].x && enemies[k].y == P_bullets[i].y + 1)	//¼ì²âÉÏ·½µĞ·½Ì¹¿ËÊÇÄÄÁ¾
+						if (enemies[k].x == P_bullets[i].x && enemies[k].y == P_bullets[i].y + 1)	//ä½äºå­å¼¹ä¸‹æ–¹æ•Œæ–¹å¦å…‹å—åˆ°ä¼¤å®³
 						{
 							enemies[k].hp -= P_bullets[i].damage;
 						}
 						break;
 					case LEFT:
-						if (enemies[k].x == P_bullets[i].x - 1 && enemies[k].y == P_bullets[i].y)	//¼ì²âÉÏ·½µĞ·½Ì¹¿ËÊÇÄÄÁ¾
+						if (enemies[k].x == P_bullets[i].x - 1 && enemies[k].y == P_bullets[i].y)	//ä½äºå­å¼¹å·¦æ–¹æ•Œæ–¹å¦å…‹å—åˆ°ä¼¤å®³
 						{
 							enemies[k].hp -= P_bullets[i].damage;
 						}
 						break;
 					case RIGHT:
-						if (enemies[k].x == P_bullets[i].x + 1 && enemies[k].y == P_bullets[i].y)	//¼ì²âÉÏ·½µĞ·½Ì¹¿ËÊÇÄÄÁ¾
+						if (enemies[k].x == P_bullets[i].x + 1 && enemies[k].y == P_bullets[i].y)	//ä½äºå­å¼¹å³æ–¹æ•Œæ–¹å¦å…‹å—åˆ°ä¼¤å®³
 						{
 							enemies[k].hp -= P_bullets[i].damage;
 						}
 						break;
-					default: // Ìí¼ÓÄ¬ÈÏ·ÖÖ§
+					default: // æ·»åŠ é»˜è®¤åˆ†æ”¯
 						break;
 					}
 
@@ -1152,54 +1148,54 @@ void EnemyBulletMove() {
 	}
 }
 /*
-	¸ºÔğÈË£ºÁõ²©
-	¹¦ÄÜ£ºÉú³ÉÍæ¼ÒÌ¹¿Ë
+	åˆ›å»ºè€…ï¼šå‡Œé›¶
+	åŠŸèƒ½ï¼šåˆå§‹åŒ–ç©å®¶å¦å…‹
 */
 void PlayerInit()
 {
-	player.x = MAP_CELL_NUM / 2;	// Íæ¼Ò×ø±ê³õÊ¼»¯
+	player.x = MAP_CELL_NUM / 2;	// ç©å®¶åˆå§‹ä½ç½®
 	player.y = MAP_CELL_NUM / 2;
-	player.hp = 5;	// Íæ¼ÒÑªÁ¿³õÊ¼»¯
-	player.dir = UP;	// ³õÊ¼»¯Íæ¼Ò·½Ïò³¯ÓÒ
-	player.attack = 5;	// ³õÊ¼»¯Íæ¼Ò¹¥»÷Á¦Îª 5
-	kill = 0;			// Íæ¼Ò³õÊ¼»÷É±ÊıÎª 0
-	map[player.x][player.y] = RED_TANK;	// ÔÚµØÍ¼ÉÏ±ê¼ÇÍæ¼ÒÌ¹¿ËµÄÎ»ÖÃ
+	player.hp = 5;	// ç©å®¶è¡€é‡åˆå§‹åŒ–
+	player.dir = UP;	// åˆå§‹åŒ–ç©å®¶æ–¹å‘
+	player.attack = 5;	// åˆå§‹åŒ–ç©å®¶æ”»å‡»åŠ›ä¸º 5
+	kill = 0;			// ç©å®¶å‡»æ€æ•°åˆå§‹åŒ–ä¸º 0
+	map[player.x][player.y] = RED_TANK;	// åœ¨åœ°å›¾ä¸Šæ ‡è®°å¦å…‹çš„ä½ç½®
 }
 
 /*
-	¸ºÔğÈË£ºÁõ²©
-	¹¦ÄÜ£ºÉú³ÉµĞ·½Ì¹¿Ë
+	åˆ›å»ºè€…ï¼šå‡Œé›¶
+	åŠŸèƒ½ï¼šç”Ÿæˆæ•Œæ–¹å¦å…‹
 */
 void EnemyInit()
 {
-	srand((unsigned int)time(NULL));	 //Éú³ÉËæ»úÊıÖÖ×Ó
-	// Ê¹ÓÃ <random> ¿â´´½¨Ëæ»úÊıÉú³ÉÆ÷
+	srand((unsigned int)time(NULL));	 //åˆå§‹åŒ–éšæœºæ•°ç§å­
+	// ä½¿ç”¨ <random> åº“åˆ›å»ºéšæœºæ•°ç”Ÿæˆå™¨
 	//default_random_engine generator;
-	//uniform_int_distribution<int> distribution(0, 49); // ´´½¨Ò»¸ö¾ùÔÈ·Ö²¼µÄËæ»úÊıÉú³ÉÆ÷£¬Éú³ÉµÄËæ»úÊı·¶Î§ÔÚ1-48
+	//uniform_int_distribution<int> distribution(0, 49); // åˆ›å»ºä¸€ä¸ªå‡åŒ€åˆ†å¸ƒï¼Œç”Ÿæˆçš„éšæœºæ•°èŒƒå›´åœ¨1-48
 
-	// ³õÊ¼»¯µĞÈËÌ¹¿Ë
+	// åˆå§‹åŒ–æ•Œæ–¹å¦å…‹
 	for (int i = 0; i < ENEMIES_NUM; i++) {
-		enemies[i].x = rand() % (MAP_CELL_NUM - 2) + 1 ; // Ê¹ÓÃÉú³ÉÆ÷Éú³ÉËæ»ú×ø±ê
+		enemies[i].x = rand() % (MAP_CELL_NUM - 2) + 1 ; // ä½¿ç”¨éšæœºæ•°ç”Ÿæˆå™¨ç”Ÿæˆåæ ‡
 		enemies[i].y = rand() % (MAP_CELL_NUM - 2) + 1;
 
-		// Èç¹ûÉú³ÉµÄÎ»ÖÃÉÏÒÑ¾­ÓĞÌ¹¿Ë»òÕßÇ½£¬ÄÇÃ´ÖØĞÂÉú³É
+		// å¦‚æœéšæœºåˆ°çš„ä½ç½®å·²ç»è¢«å¦å…‹æˆ–è€…å¢™å£å æ®ï¼Œé‚£ä¹ˆé‡æ–°ç”Ÿæˆ
 		while (map[enemies[i].x][enemies[i].y] != BLANK) {
 			enemies[i].x = rand() % (MAP_CELL_NUM - 2) + 1;
 			enemies[i].y = rand() % (MAP_CELL_NUM - 2) + 1;
 		}
 
-		enemies[i].hp = enemy.hp; // ¼ÙÉèµĞÈË³õÊ¼ÑªÁ¿Îª5
-		enemies[i].attack = enemy.attack; // ¼ÙÉèµĞÈË³õÊ¼¹¥»÷Á¦Îª1
-		enemies[i].dir = LEFT; // ¼ÙÉèµĞÈË³õÊ¼Ãæ³¯×ó
-		map[enemies[i].x][enemies[i].y] = BLUE_TANK; // ÔÚµØÍ¼ÉÏ±ê¼ÇµĞÈËÎ»ÖÃ
+		enemies[i].hp = enemy.hp; // è®¾ç½®æ•Œäººåˆå§‹è¡€é‡ä¸º5
+		enemies[i].attack = enemy.attack; // è®¾ç½®æ•Œäººåˆå§‹æ”»å‡»åŠ›ä¸º1
+		enemies[i].dir = LEFT; // è®¾ç½®æ•Œäººåˆå§‹é¢æœå·¦
+		map[enemies[i].x][enemies[i].y] = BLUE_TANK; // åœ¨åœ°å›¾ä¸Šæ ‡è®°æ•Œäººä½ç½®
 	}
 }
 
 /*
-	¸ºÔğÈË£º²¼Æü
-	¹¦ÄÜ£º
-		·µ»ØÖµÎª¼Ù:ËµÃ÷Ê§°Ü£ºÍæ¼ÒÌ¹¿Ëhp<=0£¬»òÕß»¹Ã»½áÊø£¬ÕıÔÚÍæ£ºÍæ¼ÒÌ¹¿Ëhp>0,µĞ·½Ì¹¿ËÊıÁ¿>0
-		·µ»ØÖµÎªÕæ£ºËµÃ÷Ó®ÁË Íæ¼ÒÌ¹¿Ëhp==0,µĞ·½Ì¹¿ËÊıÁ¿==0
+	åˆ›å»ºè€…ï¼šå‡Œé›¶
+	åŠŸèƒ½ï¼š
+		è¿”å›å€¼ä¸ºå‡:è¯´æ˜å¤±è´¥ï¼Œå·±æ–¹å¦å…‹hp<=0,æˆ–è€…è¿˜æ²¡æœ‰èƒœåˆ©æ¡ä»¶ï¼šå·±æ–¹å¦å…‹hp>0,æ•Œæ–¹å¦å…‹æ•°é‡>0
+		è¿”å›å€¼ä¸ºçœŸ:è¯´æ˜èµ¢äº† å·±æ–¹å¦å…‹hp==0,æ•Œæ–¹å¦å…‹æ•°é‡==0
 */
 bool IsWin() {
 	bool all_die = true;
@@ -1208,250 +1204,265 @@ bool IsWin() {
 			all_die = false;
 	}
 	if (player.hp > 0 && all_die) {
-		return true;	// Ê¤Àû
+		return true;	// èƒœåˆ©
 	}
-	else return false;	// Ã»Ê¤Àû£¨¡°Ê§°Ü¡± »òÕß ¡°»¹ÔÚÓÎÏ·ÖĞ¡±£©
+	else return false;	// æ²¡èƒœåˆ©æˆ–å¤±è´¥ã€‚ è¿˜åœ¨æ¸¸æˆè¿›è¡Œä¸­ã€‚
 }
 
-// ÍôÓíÁ¼
+// éš¾åº¦é€‰æ‹©
 void Level()
 {
-	cleardevice();
-	IMAGE img_memberview;
-	loadimage(&img_memberview, ".//images//ÓÎÏ·Ö÷½çÃæ±³¾°.jpg", 700, 700);
-	putimage(0, 0, &img_memberview);
+	clear_screen();
+	draw_image("images/æ¸¸æˆä¸»ç•Œé¢èƒŒæ™¯.jpg", 0, 0, 700, 700);
 
-	IMAGE img_easy;
-	loadimage(&img_easy, ".//images//¼òµ¥ÄÑ¶È.jpg", 150, 100);
-	putimage(275, 150, &img_easy);
+	draw_image("images/ç®€å•éš¾åº¦.jpg", 275, 150, 150, 100);
+	draw_image("images/ä¸­ç­‰éš¾åº¦.jpg", 275, 300, 150, 100);
+	draw_image("images/å›°éš¾éš¾åº¦.jpg", 275, 450, 150, 100);
+	present_screen();
 
-	IMAGE img_middle;
-	loadimage(&img_middle, ".//images//ÖĞµÈÄÑ¶È.jpg", 150, 100);
-	putimage(275, 300, &img_middle);
-
-	IMAGE img_difficult;
-	loadimage(&img_difficult, ".//images//À§ÄÑÄÑ¶È.jpg", 150, 100);
-	putimage(275, 450, &img_difficult);
-
-	//Êó±ê¼üÅÌ²Ù×÷
-	ExMessage msg;
 	while (true)
 	{
-		//¼üÅÌ²Ù×÷
-		if (_kbhit())
-		{
-			char key = _getch();//×èÈûº¯Êı£¬²»ÊäÈëÒ»Ö±µÈ
-			//printf("%d,%c\n", key, key);
-			switch (key)
-			{
-			case 27://ÉÏ¼ü
-				//·µ»Ø²Ëµ¥½çÃæ
+		SDL_Event e;
+		while (SDL_PollEvent(&e)) {
+			if (e.type == SDL_QUIT) exit(0);
+			if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) {
 				MenuView();
-				//printf("·µ»Ø²Ëµ¥½çÃæ/n");
 				return;
-				break;
 			}
-		}
+			if (e.type == SDL_MOUSEBUTTONDOWN) {
+				int mx = e.button.x;
+				int my = e.button.y;
 
-		//Êó±ê²Ù×÷
-		if (peekmessage(&msg, WH_MOUSE))
-		{
-			switch (msg.message)
-			{
-			case WM_LBUTTONDOWN:
-
-				//Ñ¡Ôñ¼òµ¥ÄÑ¶È
-				if (msg.x >= 275 && msg.x <= 425 && msg.y >= 150 && msg.y <= 250)
+				//é€‰æ‹©ç®€å•éš¾åº¦
+				if (mx >= 275 && mx <= 425 && my >= 150 && my <= 250)
 				{
 					enemy.hp = 5;
 					enemy.attack = 1;
-					//printf("¼òµ¥ÄÑ¶È\n");
 					MenuView();
-					//printf("·µ»Ø²Ëµ¥½çÃæ/n");
 					return;
 				}
-				//Ñ¡ÔñÖĞµÈÄÑ¶È
-				if (msg.x >= 275 && msg.x <= 425 && msg.y >= 300 && msg.y <= 400)
+				//é€‰æ‹©ä¸­ç­‰éš¾åº¦
+				if (mx >= 275 && mx <= 425 && my >= 300 && my <= 400)
 				{
 					enemy.hp = 10;
 					enemy.attack = 2;
-					//printf("ÖĞµÈÄÑ¶È\n");
 					MenuView();
-					//printf("·µ»Ø²Ëµ¥½çÃæ/n");
 					return;
 				}
-				//Ñ¡ÔñÀ§ÄÑÄÑ¶È
-				if (msg.x >= 275 && msg.x <= 425 && msg.y >= 450 && msg.y <= 550)
+				//é€‰æ‹©å›°éš¾éš¾åº¦
+				if (mx >= 275 && mx <= 425 && my >= 450 && my <= 550)
 				{
 					enemy.hp = 15;
 					enemy.attack = 3;
-					//printf("À§ÄÑÄÑ¶È\n");
 					MenuView();
-					//printf("·µ»Ø²Ëµ¥½çÃæ/n");
 					return;
 				}
-				break;
-			default:
-				break;
 			}
 		}
+		SDL_Delay(16);
 	}
 }
 
-// ÍôÓíÁ¼
+// å¼€å‘äººå‘˜
 void MemberView()
 {
-	cleardevice();
-	IMAGE img_memberview;
-	loadimage(&img_memberview, ".//images//Ïà¹ØÈËÔ±½çÃæ.jpg", 700, 700);
-	putimage(0, 0, &img_memberview);
+	clear_screen();
+	draw_image("images/å¼€å‘äººå‘˜ç•Œé¢.jpg", 0, 0, 700, 700);
+	draw_image("images/è¿”å›æŒ‰é’®.jpg", 30, 550, 150, 50);
+	present_screen();
 
-	IMAGE img_back;
-	loadimage(&img_back, ".//images//·µ»Ø°´Å¥.jpg", 150, 50);
-	putimage(30, 550, &img_back);
-	//¼üÅÌÊó±ê²Ù×÷
-	ExMessage msg;
 	while (true)
 	{
-		//¼üÅÌ²Ù×÷
-		if (_kbhit())
-		{
-			char key = _getch();//×èÈûº¯Êı£¬²»ÊäÈëÒ»Ö±µÈ
-			//printf("%d,%c\n", key, key);
-			switch (key)
-			{
-			case 27://ÉÏ¼ü
-				//·µ»Ø²Ëµ¥½çÃæ
+		SDL_Event e;
+		while (SDL_PollEvent(&e)) {
+			if (e.type == SDL_QUIT) exit(0);
+			if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) {
 				MenuView();
-				//printf("·µ»Ø²Ëµ¥½çÃæ/n");
 				return;
-				break;
 			}
-		}
+			if (e.type == SDL_MOUSEBUTTONDOWN) {
+				int mx = e.button.x;
+				int my = e.button.y;
 
-		//Êó±ê²Ù×÷
-		if (peekmessage(&msg, WH_MOUSE))
-		{
-			switch (msg.message)
-			{
-			case WM_LBUTTONDOWN:
-
-				//·µ»Øµ½²Ëµ¥½çÃæ
-				if (msg.x >= 30 && msg.x <= 180 && msg.y >= 550 && msg.y <= 600)
+				//è¿”å›ä¸»èœå•ç•Œé¢
+				if (mx >= 30 && mx <= 180 && my >= 550 && my <= 600)
 				{
 					MenuView();
 					return;
-					//printf("·µ»Øµ½²Ëµ¥½çÃæ\n");
-					//Ìø×ªµ½ÉèÖÃÄÑ¶È½çÃæ
 				}
-				break;
-			default:
-				break;
 			}
 		}
+		SDL_Delay(16);
 	}
 }
 
-// ÍôÓíÁ¼
+// èœå•
 void MenuView()
 {
 	InitMap();
-	cleardevice();
-	//Êä³öÍ¼Æ¬
-	setbkmode(TRANSPARENT);
-	IMAGE img_menuview;
-	loadimage(&img_menuview, ".//images//²Ëµ¥½çÃæ.jpg", 700, 700);
-	putimage(0, 0, &img_menuview);
+	clear_screen();
+	draw_image("images/èœå•ç•Œé¢.jpg", 0, 0, 700, 700);
+	draw_image("images/å¼€å§‹æ¸¸æˆæŒ‰é”®.jpg", 50, 250, 150, 50);
+	draw_image("images/éš¾åº¦è®¾ç½®æŒ‰é”®.jpg", 50, 330, 150, 50);
+	draw_image("images/ç›¸å…³äººå‘˜æŒ‰é”®.jpg", 50, 410, 150, 50);
+	draw_image("images/é€€å‡ºæ¸¸æˆæŒ‰é”®.jpg", 50, 490, 150, 50);
+	present_screen();
 
-	IMAGE img_start;
-	loadimage(&img_start, ".//images//¿ªÊ¼ÓÎÏ·°´¼ü.jpg", 150, 50);
-	putimage(50, 250, &img_start);
-
-	IMAGE img_level;
-	loadimage(&img_level, ".//images//ÄÑ¶ÈÉèÖÃ°´¼ü.jpg", 150, 50);
-	putimage(50, 330, &img_level);
-
-	IMAGE img_member;
-	loadimage(&img_member, ".//images//Ïà¹ØÈËÔ±°´¼ü.jpg", 150, 50);
-	putimage(50, 410, &img_member);
-
-	IMAGE img_quit;
-	loadimage(&img_quit, ".//images//ÍË³öÓÎÏ·°´¼ü.jpg", 150, 50);
-	putimage(50, 490, &img_quit);
-	//¼üÅÌÊó±ê²Ù×÷
-	ExMessage msg;
 	while (true)
 	{
+		SDL_Event e;
+		while (SDL_PollEvent(&e)) {
+			if (e.type == SDL_QUIT) exit(0);
+			if (e.type == SDL_MOUSEBUTTONDOWN) {
+				int mx = e.button.x;
+				int my = e.button.y;
 
-		//Êó±ê²Ù×÷
-		if (peekmessage(&msg, WH_MOUSE))
-		{
-			switch (msg.message)
-			{
-			case WM_LBUTTONDOWN:
-
-				//Ìø×ªµ½ÓÎÏ·½çÃæ
-				if (msg.x >= 50 && msg.x <= 200 && msg.y >= 250 && msg.y <= 300)
+				//è·³è½¬æ¸¸æˆä¸»é¡µé¢
+				if (mx >= 50 && mx <= 200 && my >= 250 && my <= 300)
 				{
 					GameView();
-					//printf("¿ªÊ¼ÓÎÏ·\n");
 				}
-				//Ìø×ªµ½ÉèÖÃÄÑ¶È½çÃæ
-				if (msg.x >= 50 && msg.x <= 200 && msg.y >= 330 && msg.y <= 380)
+				//è·³è½¬è‡³æ¸¸æˆéš¾åº¦é€‰æ‹©
+				if (mx >= 50 && mx <= 200 && my >= 330 && my <= 380)
 				{
 					Level();
 					return;
-					//printf("ÄÑ¶ÈÉèÖÃ\n");
 				}
-				//Ìø×ªµ½Ïà¹ØÈËÔ±½çÃæ
-				if (msg.x >= 50 && msg.x <= 200 && msg.y >= 410 && msg.y <= 460)
+				//è·³è½¬è‡³å¼€å‘äººå‘˜ç•Œé¢
+				if (mx >= 50 && mx <= 200 && my >= 410 && my <= 460)
 				{
 					MemberView();
 					return;
-					//printf("Ïà¹ØÈËÔ±\n");
 				}
-				//½áÊøÓÎÏ·
-				if (msg.x >= 50 && msg.x <= 200 && msg.y >= 490 && msg.y <= 540)
+				//é€€å‡ºæ¸¸æˆ
+				if (mx >= 50 && mx <= 200 && my >= 490 && my <= 540)
 				{
 					exit(0);
 				}
-				break;
-			default:
-				break;
 			}
 		}
+		SDL_Delay(16);
 	}
 }
 
 void change()
 {
-	//»ñÈ¡´°¿Ú¾ä±ú
-	HWND hnd = GetHWnd();
-	//ÉèÖÃ´°¿Ú±êÌâ
-	SetWindowText(hnd, "Ö½ÉÏÌ¹¿Ë");
+	SDL_SetWindowTitle(g_window, "çº¸ç‰Œå¦å…‹");
 }
 
 
 //-------------------service---------------
 
 /*
-	¸ºÔğÈË£ºÉ¥É¥³¬ÈË
+	åˆ›å»ºè€…ï¼šä¸§ä¸§çš„å’¸é±¼
 */
 int main() {
-	// bgm ²¥·Å
-	//PlaySound(LPWSTR(IDR_WAVE1), GetModuleHandle(NULL), SND_RESOURCE | SND_ASYNC | SND_LOOP);
-	PlaySound(MAKEINTRESOURCE(IDR_WAVE1), GetModuleHandle(NULL), SND_RESOURCE | SND_ASYNC | SND_LOOP);
+	// å°†å·¥ä½œç›®å½•è®¾ç½®ä¸ºå¯æ‰§è¡Œæ–‡ä»¶æ‰€åœ¨ç›®å½•ï¼Œç¡®ä¿ç›¸å¯¹è·¯å¾„èµ„æºï¼ˆimages/ã€music/ï¼‰èƒ½æ­£ç¡®åŠ è½½
+	char* base_path = SDL_GetBasePath();
+	if (base_path) {
+		chdir(base_path);
+		SDL_free(base_path);
+	}
 
-	// ----------ÍôÓíÁ¼------------
-	//´´½¨´°¿Ú
-	initgraph(700, 700);
+	// åˆå§‹åŒ–SDL
+	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) < 0) {
+		fprintf(stderr, "SDLåˆå§‹åŒ–å¤±è´¥: %s\n", SDL_GetError());
+		return -1;
+	}
+
+	// åˆå§‹åŒ–SDL_image
+	int img_flags = IMG_INIT_PNG | IMG_INIT_JPG;
+	if (!(IMG_Init(img_flags) & img_flags)) {
+		fprintf(stderr, "SDL_imageåˆå§‹åŒ–å¤±è´¥: %s\n", IMG_GetError());
+		SDL_Quit();
+		return -1;
+	}
+
+	// åˆå§‹åŒ–SDL_mixer
+	if (Mix_OpenAudio(44100, MIX_DEFAULT_FORMAT, 2, 2048) < 0) {
+		fprintf(stderr, "SDL_mixeråˆå§‹åŒ–å¤±è´¥: %s\n", Mix_GetError());
+		IMG_Quit();
+		SDL_Quit();
+		return -1;
+	}
+
+	// åˆå§‹åŒ–SDL_ttf
+	if (TTF_Init() < 0) {
+		fprintf(stderr, "SDL_ttfåˆå§‹åŒ–å¤±è´¥: %s\n", TTF_GetError());
+		Mix_CloseAudio();
+		IMG_Quit();
+		SDL_Quit();
+		return -1;
+	}
+
+	// åˆ›å»ºçª—å£å’Œæ¸²æŸ“å™¨
+	g_window = SDL_CreateWindow("çº¸ç‰Œå¦å…‹", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, 700, 700, SDL_WINDOW_SHOWN);
+	if (!g_window) {
+		fprintf(stderr, "çª—å£åˆ›å»ºå¤±è´¥: %s\n", SDL_GetError());
+		TTF_Quit();
+		Mix_CloseAudio();
+		IMG_Quit();
+		SDL_Quit();
+		return -1;
+	}
+
+	g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+	if (!g_renderer) {
+		fprintf(stderr, "æ¸²æŸ“å™¨åˆ›å»ºå¤±è´¥: %s\n", SDL_GetError());
+		SDL_DestroyWindow(g_window);
+		TTF_Quit();
+		Mix_CloseAudio();
+		IMG_Quit();
+		SDL_Quit();
+		return -1;
+	}
+
+	// åŠ è½½å­—ä½“ï¼ˆå°è¯•å¤šä¸ªå¸¸ç”¨ä¸­æ–‡å­—ä½“è·¯å¾„ï¼‰
+	const char* font_paths[] = {
+		"/usr/share/fonts/wqy-microhei-fonts/wqy-microhei.ttc",
+		"/usr/share/fonts/wqy-zenhei-fonts/wqy-zenhei.ttc",
+		"/usr/share/fonts/google-noto-sans-cjk-vf-fonts/NotoSansCJK-VF.ttc",
+		"/usr/share/fonts/google-noto-serif-cjk-vf-fonts/NotoSerifCJK-VF.ttc",
+		NULL
+	};
+	for (int i = 0; font_paths[i] != NULL; i++) {
+		g_font = TTF_OpenFont(font_paths[i], 30);
+		if (g_font) {
+			printf("å·²åŠ è½½å­—ä½“: %s\n", font_paths[i]);
+			break;
+		}
+	}
+	if (!g_font) {
+		fprintf(stderr, "è­¦å‘Š: æœªæ‰¾åˆ°ä¸­æ–‡å­—ä½“ï¼Œæ–‡æœ¬å°†æ— æ³•æ˜¾ç¤ºã€‚è¯·å®‰è£… wqy-microhei æˆ– noto-cjk å­—ä½“ã€‚\n");
+		// å°è¯•ä½¿ç”¨ä»»ä½•å¯ç”¨TTFå­—ä½“
+	}
+
+	// åŠ è½½BGM
+	g_bgm = Mix_LoadMUS("music/bgm.wav");
+	if (!g_bgm) {
+		fprintf(stderr, "BGMåŠ è½½å¤±è´¥: %sï¼Œå°†é™éŸ³è¿è¡Œ\n", Mix_GetError());
+	} else {
+		Mix_PlayMusic(g_bgm, -1); // å¾ªç¯æ’­æ”¾
+	}
+
+	// è®¾ç½®çª—å£æ ‡é¢˜
 	change();
 
+	// è¿›å…¥ä¸»èœå•
 	MenuView();
 
-	getchar();
-	//¹Ø±Õ´°¿Ú
-	closegraph();
+	// æ¸…ç†èµ„æº
+	if (g_bgm) {
+		Mix_HaltMusic();
+		Mix_FreeMusic(g_bgm);
+	}
+	if (g_font) TTF_CloseFont(g_font);
+	SDL_DestroyRenderer(g_renderer);
+	SDL_DestroyWindow(g_window);
+	Mix_CloseAudio();
+	TTF_Quit();
+	IMG_Quit();
+	SDL_Quit();
 
 	return 0;
 }

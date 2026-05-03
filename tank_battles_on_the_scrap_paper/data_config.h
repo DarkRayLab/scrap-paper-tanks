@@ -1,52 +1,51 @@
-// фДкШеДжц╤╗рЕ
+// О©╫О©╫О©╫О©╫О©╫О©╫О©╫ц╤О©╫О©╫О©╫
 #ifndef DATA_CONFIG_H
 #define DATA_CONFIG_H
-// ╣╪хК tank ╨м bullet ╤╗рЕм╥нд╪Ч
+// О©╫О©╫О©╫О©╫ tank О©╫О©╫ bullet О©╫О©╫О©╫О©╫м╥О©╫д╪О©╫
 #include "tank.h"
 #include "bullet.h"
 
-// Ёёа©╤╗рЕ
-const int CELL_SIZE = 30;		// ц©╦Ж╣╔т╙╦Яё╗л╧©к║╒г╫║╒©у╣ь╣хё╘╣д╢Сп║ё╗юЩхГё╨оЯкьё╘
-const int MAP_CELL_NUM = 20;	// ╣ьм╪╢Сп║н╙MAP_CELL_NUM^2
-const int ENEMIES_NUM = 10;		// ╣ьм╪иовН╤Ю╣д╣пхкйЩа©
-const int BULLET_NUM = 20;		// ╣ьм╪иовН╤Ю╣двс╣╞йЩа©
-const int SINGLE_BULLET = 3;    // ц©╦Жл╧©км╛й╠╢Фтз╣двН╤Ювс╣╞йЩа©
-const int White = 0;			// ╩р╤хм╪-╟в
-const int Black = 1;			// ╩р╤хм╪-╨з
+// О©╫О©╫О©╫О©╫О©╫О©╫О©╫О©╫
+const int CELL_SIZE = 30;		// ц©О©╫О©╫О©╫О©╫т╙О©╫О©╫л╧О©╫к║О©╫г╫О©╫О©╫О©╫у╣ь╣хёО©╫О©╫д╢О©╫п║О©╫О©╫О©╫О©╫О©╫Гё╨О©╫О©╫О©╫ьёО©╫
+const int MAP_CELL_NUM = 20;	// О©╫О©╫м╪О©╫О©╫п║н╙MAP_CELL_NUM^2
+const int ENEMIES_NUM = 10;		// О©╫О©╫м╪О©╫О©╫О©╫О©╫О©╫д╣О©╫О©╫О©╫О©╫О©╫О©╫О©╫
+const int BULLET_NUM = 20;		// О©╫О©╫м╪О©╫О©╫О©╫О©╫О©╫О©╫О©╫с╣О©╫О©╫О©╫О©╫О©╫
+const int SINGLE_BULLET = 3;    // ц©О©╫О©╫л╧О©╫О©╫м╛й╠О©╫О©╫О©╫з╣О©╫О©╫О©╫О©╫О©╫с╣О©╫О©╫О©╫О©╫О©╫
+const int White = 0;			// О©╫р╤О©╫м╪-О©╫О©╫
+const int Black = 1;			// О©╫р╤О©╫м╪-О©╫О©╫
 
-#define PIEXL1 30   //оЯкьЁёа©
+#define PIEXL1 30   //О©╫О©╫О©╫ьЁО©╫О©╫О©╫
 #define PIEXL2 4    
-#define X_OFFSET 50 //ртвСио╣зр╩©Иг╫н╙╩Ыв╪╣дф╚рфа©
-#define Y_OFFSET 45  //ртвСио╣зр╩©Иг╫н╙╩Ыв╪╣дф╚рфа©
+#define X_OFFSET 50 //О©╫О©╫О©╫О©╫О©╫о╣О©╫р╩О©╫О©╫г╫н╙О©╫О©╫в╪О©╫О©╫ф╚О©╫О©╫О©╫О©╫
+#define Y_OFFSET 45  //О©╫О©╫О©╫О©╫О©╫о╣О©╫р╩О©╫О©╫г╫н╙О©╫О©╫в╪О©╫О©╫ф╚О©╫О©╫О©╫О©╫
 /*
-	╣ьм╪ё╨
-	й╧сцйЩвИ╢Ф╢╒╣ьм╪пео╒
-		map[x][y]		╢Ф╢╒╣╠г╟л╧©кпео╒
-		BLANK			©у╣ь
-		RED_TANK		╨Л╥╫л╧©к
-		RED_DEAD_TANK	╨Л╥╫уСмЖл╧©к
-		BLUE_TANK,		ю╤╥╫л╧©к
-		BLUE_DEAD_TANK  ю╤╥╫уСмЖл╧©к
+	О©╫О©╫м╪О©╫О©╫
+	й╧О©╫О©╫О©╫О©╫О©╫О©╫Ф╢╒О©╫О©╫м╪О©╫О©╫о╒
+		map[x][y]		О©╫Ф╢╒О©╫О©╫г╟л╧О©╫О©╫О©╫О©╫о╒
+		BLANK			О©╫у╣О©╫
+		RED_TANK		О©╫Л╥╫л╧О©╫О©╫
+		RED_DEAD_TANK	О©╫Л╥╫О©╫О©╫О©╫О©╫л╧О©╫О©╫
+		BLUE_TANK,		О©╫О©╫О©╫О©╫л╧О©╫О©╫
+		BLUE_DEAD_TANK  О©╫О©╫О©╫О©╫О©╫О©╫О©╫О©╫л╧О©╫О©╫
 		WALL            г╫
-		BULLET			вс╣╞
+		BULLET			О©╫с╣О©╫
 */
 enum CELL_Type {
-	BLANK,	// ©у╣ь
-	RED_TANK,	// ╨Л╥╫л╧©к
-	RED_DEAD_TANK,	// ╨Л╥╫╠╗╥ол╧©к
-	BLUE_TANK,	// ю╤╥╫л╧©к
-	BLUE_DEAD_TANK,	// ю╤╥╫╠╗╥ол╧©к
+	BLANK,	// О©╫у╣О©╫
+	RED_TANK,	// О©╫Л╥╫л╧О©╫О©╫
+	RED_DEAD_TANK,	// О©╫Л╥╫О©╫О©╫О©╫О©╫л╧О©╫О©╫
+	BLUE_TANK,	// О©╫О©╫О©╫О©╫л╧О©╫О©╫
+	BLUE_DEAD_TANK,	// О©╫О©╫О©╫О©╫О©╫О©╫О©╫О©╫л╧О©╫О©╫
 	WALL,	// г╫
-	BULLET,	// вс╣╞
+	BULLET,	// О©╫с╣О©╫
 };
-int map[MAP_CELL_NUM][MAP_CELL_NUM]; //тзmap.hт╓иХ╨ц
-
-int kill = 5;						//╩Ви╠йЩ
-tank player;					//мФ╪р
-tank enemies[ENEMIES_NUM];      //╣пхк
-bullet E_bullets[BULLET_NUM * ENEMIES_NUM];	//╣п╥╫л╧©квс╣╞йЩвИ
-bullet P_bullets[BULLET_NUM];  //мФ╪рвс╣╞йЩвИ
-
-tank enemy;						// сцсз╦Э╦д╣пхк╣дйТптё╗дя╤хиХжцсц╣╫ё╘
+// Е┘╗Е╠─Е▐≤И┤▐Её╟Ф≤▌О╪┬externО╪┴О╪▄Е╝ Д╧┴Е°╗ main.cpp Д╦╜
+extern int map[MAP_CELL_NUM][MAP_CELL_NUM];
+extern int kill;
+extern tank player;
+extern tank enemies[ENEMIES_NUM];
+extern bullet E_bullets[BULLET_NUM * ENEMIES_NUM];
+extern bullet P_bullets[BULLET_NUM];
+extern tank enemy;
 
 #endif // !DATA_CONFIG_H
